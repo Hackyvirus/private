@@ -1,0 +1,8 @@
+name: 'sushant'
+
+arr : ['sushant',"atram"]
+
+tempInputs:
+  hacker:'sushantatram'
+  test:'checkit'
+  hacker2:'nothing'
