@@ -7,9 +7,8 @@ warnings.filterwarnings('ignore')
 from openpyxl import load_workbook
 from datetime import datetime
 from dateutil.relativedelta import relativedelta
-from openpyxl.styles import Font, Alignment
+from openpyxl.styles import Font, Alignment, Border, Side
 from openpyxl.utils import get_column_letter
-
 
 
 def load_config(config_path: str = "config.yaml") -> dict:
@@ -87,7 +86,7 @@ def find_column(df: pd.DataFrame, keywords: list, exact_match: str = None) -> st
     return None
 
 
-def process_sb_data(sb_df: pd.DataFrame, current_esr_df: pd.DataFrame, pre_esr_df : pd.DataFrame, config: dict, month: str) -> pd.DataFrame:
+def process_sb_data(sb_df: pd.DataFrame, current_esr_df: pd.DataFrame, pre_esr_df: pd.DataFrame, config: dict, month: str) -> pd.DataFrame:
     """Process Shipping Bill data according to steps 1-15."""
     if sb_df.empty:
         print("⚠️ SB DataFrame is empty!")
@@ -96,153 +95,111 @@ def process_sb_data(sb_df: pd.DataFrame, current_esr_df: pd.DataFrame, pre_esr_d
     print(f"Processing SB data for {month}...")
     sb_df = sb_df.copy()
     
-    print(f"SB Columns available: {list(sb_df.columns)}")
-    
+    # Step 4: Add Plant column
     if 'Plant' not in sb_df.columns:
         sb_df.insert(0, 'Plant', '')
-        print("Step 4) Plant Colomn Added")
+        print("Step 4) Plant Column Added")
     
-
+    # Step 5: Map plants
     address_col = find_column(sb_df, ['Exporter Address'])
-    print('address_col',address_col)
     if address_col:
         sb_df['Plant'] = sb_df[address_col].apply(map_plant)
-        print("sb_df['Plant'] ",sb_df )
         print(f"Step 5) Mapped plants using column: {address_col}")
-    else:
-        print("Warning: No exporter address column found")
     
-
+    # Step 7: Apply filters
     scheme_col = find_column(sb_df, ['Scheme Code'])
     if scheme_col:
         valid_schemes = config["filter_conditions"].get("scheme_codes", [19, 43])
         sb_df = sb_df[sb_df[scheme_col].isin(valid_schemes)]
-        print(f"Step 7 A)Applied scheme code filter: {len(sb_df)} rows remaining")
+        print(f"Step 7A) Applied scheme code filter: {len(sb_df)} rows remaining")
     
     dbk_col = find_column(sb_df, ['DBK_SNo'])
     if dbk_col:
         mask = (sb_df[dbk_col].astype(str).str.startswith('9807') & 
                 sb_df[dbk_col].astype(str).str.endswith('B'))
         sb_df = sb_df[mask]
-        print(f"Step 7 B) Applied DBK_SNo filter: {len(sb_df)} rows remaining")
+        print(f"Step 7B) Applied DBK_SNo filter: {len(sb_df)} rows remaining")
     
-
+    # Step 8-10: Create unique keys
     if 'Unique' not in sb_df.columns:
         sb_df['Unique'] = ''
     if 'Export Item No.' not in sb_df.columns:
         sb_df['Export Item No.'] = ''
     
-
     invoice_col = find_column(sb_df, ['Invoice Number'])
     item_col = find_column(sb_df, ['Item SNO'])
     
     if invoice_col and item_col:
         sb_df['Unique'] = sb_df[invoice_col].astype(str) + sb_df[item_col].astype(str)
-        print(f"Step 10) Created unique key using: {invoice_col} + {item_col}")
+        print(f"Step 10) Created unique key")
     
-    print('current_esr_df',current_esr_df.head())
-    print('pre_esr_df',pre_esr_df.head())
+    # Step 12-13: Map Export Item No.
     if not current_esr_df.empty and not pre_esr_df.empty:
-        print(f"ESR Columns available: {list(current_esr_df.columns)}")
-
-        # --- 1. Identify column names dynamically ---
         esr_invoice_col = find_column(current_esr_df, ['Invoice Number'])
         esr_item_col = find_column(current_esr_df, ['Sequence'])
         pre_esr_invoice_col = find_column(pre_esr_df, ['Invoice Number'])
         pre_esr_item_col = find_column(pre_esr_df, ['Sequence'])
 
-        # --- 2. Create Unique key for current ESR ---
         if esr_invoice_col and esr_item_col:
             current_esr_df['Unique'] = (
-                current_esr_df[esr_invoice_col].astype(str)
-                + current_esr_df[esr_item_col].astype(str)
+                current_esr_df[esr_invoice_col].astype(str) +
+                current_esr_df[esr_item_col].astype(str)
             )
-            print("✅ Created 'Unique' key in current_esr_df")
-            print()
 
-        # --- 3. Create Unique key for previous ESR ---
         if pre_esr_invoice_col and pre_esr_item_col:
             pre_esr_df['Unique'] = (
-                pre_esr_df[pre_esr_invoice_col].astype(str)
-                + pre_esr_df[pre_esr_item_col].astype(str)
+                pre_esr_df[pre_esr_invoice_col].astype(str) +
+                pre_esr_df[pre_esr_item_col].astype(str)
             )
-            print("✅ Created 'Unique' key in pre_esr_df")
 
-        # --- 4. Find 'Item Code' column in both ESRs ---
         item_code_col = find_column(current_esr_df, ['Item Code'])
         pre_item_code_col = find_column(pre_esr_df, ['Item Code'])
 
-        # --- 5. Map Item Code from current ESR to SB ---
         if item_code_col and 'Unique' in current_esr_df.columns:
             lookup_dict = current_esr_df.set_index('Unique')[item_code_col].to_dict()
             sb_df['Export Item No.'] = sb_df['Unique'].map(lookup_dict)
-            print("✅ Step 13A: Added 'Export Item No.' from CURRENT ESR to SB")
+            print("✅ Step 13A: Added 'Export Item No.' from CURRENT ESR")
 
-        # --- 6. Fallback: fill missing Export Item No. from previous ESR ---
         if pre_item_code_col and 'Unique' in pre_esr_df.columns:
             lookup_dict_prev = pre_esr_df.set_index('Unique')[pre_item_code_col].to_dict()
             sb_df['Export Item No.'] = sb_df['Export Item No.'].fillna(
                 sb_df['Unique'].map(lookup_dict_prev)
             )
-            print("✅ Step 13B: Filled missing 'Export Item No.' using PREVIOUS ESR")
-
-        
-
+            print("✅ Step 13B: Filled missing 'Export Item No.' from PREVIOUS ESR")
+    
+    # Step 14: Remove development items
     if 'Export Item No.' in sb_df.columns:
         initial_count = len(sb_df)
-        print('initial_count',initial_count)
         sb_df = sb_df[~sb_df['Export Item No.'].astype(str).str.startswith('I')]
         removed_count = initial_count - len(sb_df)
-        print(f"Step 14) Removed {removed_count} development items (starting with 'I')")
+        print(f"Step 14) Removed {removed_count} development items")
     
+    # Step 15: Count BR applications
     if 'Plant' in sb_df.columns and 'Port Code' in sb_df.columns:
-        print("Counting unique Port Codes by Plant for BR applications")
-        plants = ['INBD', 'AIB', 'AIX']
-        total_applications = 0
-        application_details = []
-        
-        for plant in plants:
-            if 'Plant' in sb_df.columns:
-                # print("++++++++",sb_df[sb_df['Plant'].notnull()])
-                print("++++++++",sb_df)
-                result = (
-                    sb_df[sb_df['Plant'].isin(['INBD', 'AIB', 'AIX'])]
-                    .groupby('Plant')['Port Code']
-                    .nunique()
-                    .reset_index(name='Unique_PortCode_Count')
-                )
-                print('result',result)
-        
-        print(f"\nTotal BR Applications required: {(result.Unique_PortCode_Count.count())}")        
-        print(f"Total records processed: {len(sb_df)}")
-        
-    else:
-        print("Available columns:", list(sb_df.columns))
-        print("Warning: 'Plant' or 'Port Code' column not found")
-        sb_df._br_applications = pd.DataFrame()
+        result = (
+            sb_df[sb_df['Plant'].isin(['INBD', 'AIB', 'AIX'])]
+            .groupby('Plant')['Port Code']
+            .nunique()
+            .reset_index(name='Unique_PortCode_Count')
+        )
+        print(f"\n✅ Total BR Applications required: {result['Unique_PortCode_Count'].sum()}")
     
     return sb_df
 
 
 def create_export_statement(sb_df: pd.DataFrame, config: dict, month: str, output_base: Path = Path("./data/outputs")) -> pd.DataFrame:
-    """
-    Create Export Statement based on SB data and configuration.
-    Dynamically saves to: ./data/outputs/<month>/export-statement.xlsx
-    """
-
+    """Create Export Statement (Steps 16-19)"""
     if sb_df.empty:
-        print(f"⚠️ No SB data for {month}, skipping Export Statement creation.")
+        print(f"⚠️ No SB data for {month}, skipping Export Statement.")
         return pd.DataFrame()
 
     print(f"📋 Creating Export Statement for {month}...")
 
-    # --- Create output folder ---
     month_output_path = output_base / month
     month_output_path.mkdir(parents=True, exist_ok=True)
-
     export_statement_path = month_output_path / "export-statement.xlsx"
 
-    # --- Step 1: Create blank Excel sheet structure ---
+    # Create structure
     export_statement_sheet = pd.DataFrame(columns=[
         'SR', 'INVOICE NO', 'Invoice Date', 'SB No', 'SB Date', 'LEO  Date',
         'PORT OF EXPORT', 'Part Number of Export Product',
@@ -254,31 +211,25 @@ def create_export_statement(sb_df: pd.DataFrame, config: dict, month: str, outpu
     with pd.ExcelWriter(export_statement_path, mode="w", engine="openpyxl") as writer:
         export_statement_sheet.to_excel(writer, sheet_name="Export Statement sheet", index=False, startrow=6)
 
-    # --- Step 2: Add Header Formatting ---
+    # Add header
     wb = load_workbook(export_statement_path)
     ws = wb['Export Statement sheet']
-
     ws.merge_cells("A1:O1")
     ws.merge_cells("A2:O2")
     ws.merge_cells("A4:O4")
-
     ws['A1'] = config.get('company', 'Company Name')
     ws['A2'] = config.get('office_address', 'Office Address')
-    ws['A4'] = 'Export Statement _______ ______ _____ _______'
-
+    ws['A4'] = 'Export Statement'
     ws['A1'].font = Font(size=14, bold=True)
     ws['A2'].font = Font(size=10)
-    ws['A4'].font = Font(size=10)
-
+    ws['A4'].font = Font(size=10, bold=True)
     for cell in ['A1', 'A2', 'A4']:
         ws[cell].alignment = Alignment(horizontal='center')
-
     wb.save(export_statement_path)
     wb.close()
 
-    # --- Step 3: Fill data from sb_df ---
+    # Fill data
     export_df = pd.read_excel(export_statement_path, engine='openpyxl', header=6)
-
     export_df["INVOICE NO"] = sb_df.get("Invoice Number")
     export_df["Invoice Date"] = pd.to_datetime(sb_df.get("Invoice Date"), errors="coerce").dt.strftime("%d/%m/%Y")
     export_df["SB No"] = sb_df.get("SB No")
@@ -292,98 +243,37 @@ def create_export_statement(sb_df: pd.DataFrame, config: dict, month: str, outpu
     export_df["PM  VALUE as per SB (Rs)"] = sb_df.get("PMV")
     export_df["NET Wt"] = sb_df.get("SQC MSR")
 
-    # --- Step 4: Derived columns ---
+    # Step 18: Calculated columns
     air_dbk_percent = config.get("parameters", {}).get("air_dbk_percent", 0.02)
     export_df["AIR DBK"] = np.ceil(export_df["FOB VALUE as per SB (Rs)"].astype(float) * air_dbk_percent)
     export_df["Total Shipment"] = export_df.groupby("Part Number of Export Product")["QTY(Nos)"].transform("sum")
     export_df.dropna(subset=["Part Number of Export Product"], inplace=True)
     export_df["SR"] = range(1, len(export_df) + 1)
 
-    # --- Step 5: Save the completed Export Statement ---
     with pd.ExcelWriter(export_statement_path, mode="a", if_sheet_exists="overlay", engine="openpyxl") as writer:
         export_df.to_excel(writer, sheet_name="Export Statement sheet", index=False, startrow=6)
 
-    print(f"✅ Export Statement created: {export_statement_path}")
-    print(f"📊 Total Rows: {len(export_df)}")
-
+    print(f"✅ Export Statement created: {len(export_df)} rows")
     return export_df
 
-
-def find_header_row(file_path: str, sheet_name: str, required_columns: list) -> int:
-    """
-    Automatically find the header row by searching for required columns.
-    
-    Parameters:
-        file_path: Path to Excel file
-        sheet_name: Name of the sheet
-        required_columns: List of column names to search for (case-insensitive)
-    
-    Returns:
-        Row index where headers are found, or 0 if not found
-    """
-    import pandas as pd
-    
-    # Try first 20 rows
-    for row_idx in range(20):
-        try:
-            df = pd.read_excel(file_path, sheet_name=sheet_name, header=row_idx, nrows=1)
-            columns_lower = [str(col).strip().lower() for col in df.columns]
-            
-            # Check if any required column exists
-            found = any(req_col.lower() in columns_lower for req_col in required_columns)
-            
-            if found:
-                print(f"✅ Found header row at index {row_idx}")
-                return row_idx
-        except Exception as e:
-            continue
-    
-    print(f"⚠️ Could not find header row with columns {required_columns}, using default (0)")
-    return 0
-
-
-def create_bom_working(
-    export_df: pd.DataFrame,
-    bom_file: str = None,
-    bom_sheet: str = "BOM",
-    bom_df: pd.DataFrame = None,
-    config: dict = None,
-    month: str = None,
-    header_row: int = None
-) -> tuple:
-    """
-    Create BOM working file for a given month.
-    Dynamically saves to: ./data/outputs/<month>/bom-working-file.xlsx
-
-    - Detects BOM header automatically by scanning for 'parent'
-    - Adds formatted title & description header (like Export Statement)
-    """
+def create_bom_working(export_df: pd.DataFrame, bom_file: str, bom_sheet: str, config: dict, month: str) -> tuple:
+    """Create BOM Working file (Steps 20-42)"""
     print(f"🔧 Creating BOM Working for {month}...")
 
-    if bom_df is None:
-        if bom_file is None:
-            raise ValueError("Either bom_df or bom_file must be provided!")
+    # Read BOM
+    df_test = pd.read_excel(bom_file, sheet_name=bom_sheet, header=None, nrows=20)
+    header_row = None
+    for row_idx in range(20):
+        row = df_test.iloc[row_idx]
+        if any('parent' in str(val).lower() for val in row if pd.notna(val)):
+            header_row = row_idx
+            break
+    if header_row is None:
+        header_row = 0
 
-        print(f"📖 Reading BOM from: {bom_file}")
-
-        if header_row is None:
-            df_test = pd.read_excel(bom_file, sheet_name=bom_sheet, header=None, nrows=20)
-            for row_idx in range(20):
-                row = df_test.iloc[row_idx]
-                if any('parent' in str(val).lower() for val in row if pd.notna(val)):
-                    header_row = row_idx
-                    print(f"✅ Found 'parent' at row {header_row}")
-                    break
-            if header_row is None:
-                header_row = 0
-                print(f"⚠️ Could not find 'parent', using row 0")
-
-        bom_df = pd.read_excel(bom_file, sheet_name=bom_sheet, engine='openpyxl', header=header_row)
-        bom_df.columns = bom_df.columns.str.strip()
-        bom_df = bom_df.dropna(how='all')
-
-    print(f"📋 BOM Columns: {list(bom_df.columns)}")
-    print(f"📊 BOM Shape: {bom_df.shape}")
+    bom_df = pd.read_excel(bom_file, sheet_name=bom_sheet, engine='openpyxl', header=header_row)
+    bom_df.columns = bom_df.columns.str.strip()
+    bom_df = bom_df.dropna(how='all')
 
     parent_col = None
     for col in bom_df.columns:
@@ -392,15 +282,15 @@ def create_bom_working(
             break
 
     if parent_col is None:
-        print(f"\n❌ ERROR: 'parent' column not found!")
-        print(f"Available columns: {list(bom_df.columns)}")
-        raise KeyError("'parent' column not found in BOM DataFrame")
+        raise KeyError("'parent' column not found in BOM")
 
+    # Create output directory
     base_dir = Path("./data/outputs")
     month_dir = base_dir / month
     month_dir.mkdir(parents=True, exist_ok=True)
     file_path = month_dir / "bom-working-file.xlsx"
 
+    # Step 32-42: Build BOM working
     columns = [
         "Sr No", "Name of the material /component", "part no", "Qty",
         "Technical characteristic", "whether imported or indigenous", "UQC",
@@ -410,9 +300,7 @@ def create_bom_working(
     ]
 
     bom_working_df = pd.DataFrame(columns=columns)
-
     unique_export_parts = export_df['Part Number of Export Product'].dropna().unique()
-    print(f"🔍 Processing {len(unique_export_parts)} unique export parts")
 
     dbk_counter = 1
     for product in unique_export_parts:
@@ -420,8 +308,7 @@ def create_bom_working(
         product_bom = bom_df[bom_df[parent_col] == product]
 
         if len(product_bom) > 0:
-            print(f"   ✅ {product}: {len(product_bom)} BOM entries")
-
+            # Export product row
             export_row = {
                 "Sr No": "Export Product",
                 "Name of the material /component": product_rows.iloc[0].get(
@@ -430,12 +317,12 @@ def create_bom_working(
                 "part no": product,
                 "Export quantity": product_rows["QTY(Nos)"].sum(),
             }
-
             bom_working_df = pd.concat(
                 [bom_working_df, pd.DataFrame([export_row], columns=columns)],
                 ignore_index=True
             )
 
+            # BOM items
             for _, r in product_bom.iterrows():
                 desc = str(r.get("child part description", "")).lower()
                 if "thread" in desc or "tread" in desc:
@@ -462,44 +349,37 @@ def create_bom_working(
                     "Remarks": "",
                     "Export quantity": export_qty * num2
                 }
-
                 bom_working_df = pd.concat(
                     [bom_working_df, pd.DataFrame([dbk_row], columns=columns)],
                     ignore_index=True
                 )
                 dbk_counter += 1
 
+    # Save with header
     with pd.ExcelWriter(file_path, engine="openpyxl") as writer:
         bom_working_df.to_excel(writer, sheet_name="BOM Working Sheet", index=False, startrow=6)
 
-    # Title & Description Header
     wb = load_workbook(file_path)
     ws = wb["BOM Working Sheet"]
-
     ws.merge_cells("A1:P1")
     ws.merge_cells("A2:P2")
     ws.merge_cells("A4:P4")
-
     ws["A1"] = config.get("company", "Company Name")
     ws["A2"] = config.get("office_address", "Office Address")
     ws["A4"] = "Bill of Materials (BOM) Working Sheet"
-
     ws["A1"].font = Font(size=14, bold=True)
     ws["A2"].font = Font(size=10)
     ws["A4"].font = Font(size=10, bold=True)
-
     for cell in ["A1", "A2", "A4"]:
         ws[cell].alignment = Alignment(horizontal="center")
-
     wb.save(file_path)
     wb.close()
-    print(f"✅ BOM Working saved: {file_path}")
-    print(f"📊 Total rows: {len(bom_working_df)}")
 
+    print(f"✅ BOM Working saved: {len(bom_working_df)} rows")
     return bom_working_df, export_df
 
-
 def map_to_dbk_format(rows, serial_no, required_qty=0):
+    """Map BOE rows to DBK format"""
     def to_float(value):
         try:
             if isinstance(value, str):
@@ -510,16 +390,12 @@ def map_to_dbk_format(rows, serial_no, required_qty=0):
 
     required_qty = to_float(required_qty)
     mapped_rows = []
-
-    # Track remaining required quantity
     remaining_qty = required_qty
 
     for row in rows:
         qty_imported = to_float(row.get("QTY", row.get("Quantity", 0)))
-        # Allow negative values - don't force to 0
         stock_available = qty_imported - remaining_qty
         remaining_qty -= qty_imported
-        # Only prevent remaining_qty from going negative for next iteration
         remaining_qty = max(remaining_qty, 0)
 
         bcd_amount = to_float(row.get("BCD Amount", 0))
@@ -532,7 +408,7 @@ def map_to_dbk_format(rows, serial_no, required_qty=0):
             "TECH. CHAR.": row.get("Description", "") or row.get("DESCRIPTION", ""),
             "S.NO. IN DBK I STATEMENT": "",
             "B/E. NO. & DT. UNDER WHICH IMPORTED": str(row.get("BE No", "")),
-            "B/E DATE": row.get("BE Date", "") or row.get("BOE Date", "") or row.get("B/E Date", ""),
+            "B/E DATE": row.get("BE Date", "") or row.get("BOE Date", ""),
             "NAME OF CUSTOMS HOUSE": row.get("Port code", ""),
             "UNIT": row.get("UOM", ""),
             "QTY. IMPORTED ORIGINALY": qty_imported,
@@ -545,7 +421,7 @@ def map_to_dbk_format(rows, serial_no, required_qty=0):
             "BCD": bcd_amount,
             "SWS 10%": sws_10,
             "TOTAL DUTY OF  CUSTOMS": total_duty,
-            "NAME & FULL ADD. OF SUPLR IN CASE FOREIGN MATRL/CMPNT OBTND LOCALY": row.get("LOCAL SUPPLIER", "") or row.get("NAME & FULL ADD. OF SUPLR", ""),
+            "NAME & FULL ADD. OF SUPLR IN CASE FOREIGN MATRL/CMPNT OBTND LOCALY": row.get("LOCAL SUPPLIER", ""),
             "Stock available": qty_imported,
             "Remark": row.get("Remark", "")
         }
@@ -554,59 +430,46 @@ def map_to_dbk_format(rows, serial_no, required_qty=0):
 
     return mapped_rows
 
-# Create DBK 2 and DBK 2 A
-def create_dbk_statements(boe_df: pd.DataFrame, consumption_df: pd.DataFrame,
-                          month: str, config: dict) -> tuple:
-    """
-    Create DBK-2 and DBK-2A sheets based on BOE and consumption data.
-
-    Rules:
-    1. Exclude current month data from both sheets
-    2. Count total selected rows from historical data (excluding current month)
-    3. If total rows ≤ 3: DBK-2 (use all historical rows except current month)
-    4. If total rows > 3: DBK-2A (use all historical rows except current month, oldest first)
-    5. Separate serial numbers for DBK-2 and DBK-2A
-    """
-
+def create_dbk_statements(boe_df: pd.DataFrame, consumption_df: pd.DataFrame, month: str, config: dict) -> tuple:
+    """Create DBK-2 and DBK-2A (Steps 48-51)"""
     print(f"🔍 Creating DBK-2 and DBK-2A for {month}...")
 
     if consumption_df.empty or boe_df.empty:
         print("⚠️ Consumption or BOE data is empty!")
         return pd.DataFrame(), pd.DataFrame()
 
-    # --- Parse month string ---
+    # Parse month
     try:
         month_str = month.strip()
-        for fmt in ["%B %Y", "%B-%Y", "%b %Y", "%b-%Y"]:
+        for fmt in ["%B %Y", "%B-%Y", "%b %Y", "%b-%Y", "%B", "%b"]:
             try:
                 current_date = datetime.strptime(month_str, fmt)
+                if fmt in ["%B", "%b"]:
+                    current_date = current_date.replace(year=datetime.now().year)
                 break
             except:
                 continue
-        else:
-            current_date = datetime.strptime(month_str, "%B").replace(year=datetime.now().year)
-
         current_month_start = current_date.replace(day=1)
     except Exception as e:
         print(f"❌ Error parsing month '{month}': {e}")
         return pd.DataFrame(), pd.DataFrame()
 
-    # --- Identify relevant columns in BOE ---
+    # Preprocess BOE
     desc_col = find_column(boe_df, ['Description', 'DESCRIPTION'])
     qty_col = find_column(boe_df, ['QTY', 'Quantity'])
     date_col = find_column(boe_df, ['B/E Date', 'BOE Date', 'Date'])
+    
     if not all([desc_col, qty_col, date_col]):
         print(f"❌ Missing required columns in BOE")
         return pd.DataFrame(), pd.DataFrame()
 
-    # --- Preprocess BOE ---
     boe_df = boe_df.copy()
     boe_df['BE Date'] = pd.to_datetime(boe_df[date_col], errors='coerce', dayfirst=True)
     boe_df = boe_df[boe_df['BE Date'].notna()]
 
     # Exclude current month
     boe_df_filtered = boe_df[boe_df['BE Date'] < current_month_start].copy()
-    print(f"📊 Total BOE rows available (excluding current month): {len(boe_df_filtered)}")
+    print(f"📊 BOE rows (excluding current month): {len(boe_df_filtered)}")
 
     dbk2_rows, dbk2a_rows = [], []
     serial_no_dbk2 = 1
@@ -616,23 +479,22 @@ def create_dbk_statements(boe_df: pd.DataFrame, consumption_df: pd.DataFrame,
         part_no = str(row.get('part no', '')).strip()
         description = str(row.get('Name of the material /component', '')).strip()
         required_qty = pd.to_numeric(row.get('Total Export quantity', 0), errors='coerce')
+        
         if pd.isna(required_qty) or required_qty <= 0 or not part_no:
             continue
 
-        print(f"\n🔹 Processing: {part_no} | Required Qty: {required_qty}")
-
-        # --- All historical matching BOE (excluding current month) ---
+        # Find matching BOE
         matching_boe = boe_df_filtered[
             (boe_df_filtered[desc_col].astype(str).str.contains(part_no, case=False, na=False)) |
             (boe_df_filtered[desc_col].astype(str).str.contains(description, case=False, na=False) if description else False)
         ].copy()
+        
         if matching_boe.empty:
-            print(f"   ⚠️ No matching BOE entries found for {part_no}")
             continue
 
         matching_boe = matching_boe.sort_values('BE Date')
 
-        # --- Count total selected rows from historical data ---
+        # Select rows until required qty is met
         cumulative_qty_total = 0
         total_selected_rows = []
         for _, boe_row in matching_boe.iterrows():
@@ -645,27 +507,19 @@ def create_dbk_statements(boe_df: pd.DataFrame, consumption_df: pd.DataFrame,
                 break
 
         total_count = len(total_selected_rows)
-        print(f"📊 Total selected rows (historical): {total_count} | Cumulative Qty: {cumulative_qty_total}")
 
-        # --- Decision ---
+        # Decision: DBK-2 if ≤3 rows, DBK-2A if >3 rows
         if total_count <= 3 and total_count > 0:
-            # DBK-2: use all historical rows except current month
-            print(f"➡️ DBK-2 (count ≤ 3, excluding current month)")
             for boe_row in total_selected_rows:
-                # FIXED: Using serial_no_dbk2 instead of serial_no_dbk2a
                 mapped_row = map_to_dbk_format([boe_row.to_dict()], serial_no_dbk2, required_qty=required_qty)
-                serial_no_dbk2 += 1
+                serial_no_dbk2 += len(mapped_row)
                 dbk2_rows.extend(mapped_row)
-
         elif total_count > 3:
-            # DBK-2A: use all historical rows (oldest first)
-            print(f"➡️ DBK-2A (count > 3, excluding current month)")
             for boe_row in total_selected_rows:
                 mapped_row = map_to_dbk_format([boe_row.to_dict()], serial_no_dbk2a, required_qty=required_qty)
-                serial_no_dbk2a += 1
+                serial_no_dbk2a += len(mapped_row)
                 dbk2a_rows.extend(mapped_row)
 
-    # --- Build DataFrames ---
     columns = [
         "SR. NO.", "DESCRIPTION", "TECH. CHAR.", "S.NO. IN DBK I STATEMENT",
         "B/E. NO. & DT. UNDER WHICH IMPORTED", "B/E DATE", "NAME OF CUSTOMS HOUSE", "UNIT",
@@ -680,34 +534,25 @@ def create_dbk_statements(boe_df: pd.DataFrame, consumption_df: pd.DataFrame,
     dbk2_df = pd.DataFrame(dbk2_rows, columns=columns) if dbk2_rows else pd.DataFrame(columns=columns)
     dbk2a_df = pd.DataFrame(dbk2a_rows, columns=columns) if dbk2a_rows else pd.DataFrame(columns=columns)
 
-    print(f"\n✅ DBK-2 created: {len(dbk2_df)} rows")
-    print(f"✅ DBK-2A created: {len(dbk2a_df)} rows")
+    print(f"✅ DBK-2: {len(dbk2_df)} rows")
+    print(f"✅ DBK-2A: {len(dbk2a_df)} rows")
 
     return dbk2_df, dbk2a_df
 
 def create_dbk3_statements(config: dict, month: str) -> tuple:
-    """
-    Create beautifully formatted static DBK-3 and DBK-3A sheets.
+    """Create DBK-3 and DBK-3A sheets"""
+    print(f"📝 Creating DBK-3 and DBK-3A for {month}...")
     
-    Parameters:
-        config: Configuration dictionary
-        month: Current month being processed (e.g., "December 2024")
-    
-    Returns:
-        tuple: (dbk3_df, dbk3a_df)
-    """
-    print(f"📝 Creating beautifully formatted DBK-3 and DBK-3A sheets for {month}...")
-    
-    # Get current date
     current_date = datetime.now().strftime("%d/%m/%Y")
     
-    # Parse month for display
     try:
         month_str = month.strip()
-        for fmt in ["%B %Y", "%B-%Y", "%b %Y", "%b-%Y"]:
+        for fmt in ["%B %Y", "%B-%Y", "%b %Y", "%b-%Y", "%B", "%b"]:
             try:
                 parsed_month = datetime.strptime(month_str, fmt)
-                month_display = parsed_month.strftime("%b %Y").upper()  # e.g., "DEC 2024"
+                if fmt in ["%B", "%b"]:
+                    parsed_month = parsed_month.replace(year=datetime.now().year)
+                month_display = parsed_month.strftime("%b %Y").upper()
                 break
             except:
                 continue
@@ -716,17 +561,15 @@ def create_dbk3_statements(config: dict, month: str) -> tuple:
     except:
         month_display = month.upper()
     
-    # Get config values
     brand_rate = config.get("brand_rate", "43")
     plant_code = config.get("plant_code", "INBD-ICD")
     product_description = config.get("product_description", "Safety Air Bags, Seat Belts & Steering Wheels")
     commencement_date = config.get("commencement_date", "01-04-2023")
     company_name = config.get("company", "Autoliv India Pvt Limited")
-    company_address = config.get("office_address", "Plot No 31, 32-P, 33-P, HiTech Def Jala Industrial Area, Hobli - Bengaluru 562149")
+    company_address = config.get("office_address", "")
     place_left = config.get("place_left", "Pune")
     place_right = config.get("place_right", "Bengaluru")
     
-    # Create DBK-3 and DBK-3A
     dbk3_df = create_dbk3_sheet(company_name, company_address, brand_rate, plant_code, 
                                  month_display, product_description, commencement_date, 
                                  place_left, place_right, current_date)
@@ -735,37 +578,26 @@ def create_dbk3_statements(config: dict, month: str) -> tuple:
                                    month_display, product_description, commencement_date,
                                    place_left, place_right, current_date)
     
-    print(f"✅ DBK-3 created with beautiful formatting")
-    print(f"✅ DBK-3A created with beautiful formatting")
-    print(f"📅 Date: {current_date}")
-    
+    print(f"✅ DBK-3 and DBK-3A created")
     return dbk3_df, dbk3a_df
-
 
 def create_dbk3_sheet(company_name, company_address, brand_rate, plant_code, month_display,
                       product_description, commencement_date, place_left, place_right, current_date):
     """Create DBK-3 sheet structure"""
     
-    # Create simple DataFrame for data
     columns = [
         "SR. NO.", "DESCRIPTION", "TECHNICAL CHARACT- ERISTICS", "S.NO. IN DBK I STATE- MENT",
         "UNIT", "QUANTITY PURCHASED", "ASSES- SABLE VALUE (RS.)", "C. EXCISE TARIFF HEADING NO.",
         "EFFECTIVE RATE OF DUTY (%)", "BASIC EXCISE DUTY PAID", "EDU. CESS", "HIGHER EDU CESS",
         "ADDNL DUTY", "TOTAL DUTY", "NAME AND ADDRESS OF SUPPLIER", "GATE PASS NO AND DATE",
-        "IS ASSES- SMENT OF DUTY FINAL ?", "STOCK AS ON 07.06.12", "ASSASS- ABLE VALUE PER UNIT(KGS) (Rs)", "REMARKS"
-    ]
+        "IS ASSES- SMENT OF DUTY FINAL ?", "Remarks per Unit(KG) Duty (RS)", "ASSASS- ABLE VALUE PER UNIT(KGS) (Rs)"]
     
-    # Column numbers row
-    col_numbers = ["1", "2", "3", "4", "4A", "5", "6", "7", "8", "9A", "9B", "9C", "9D", "9E", "10", "11", "12", "13", "14", "15"]
+    col_numbers = ["1", "2", "3", "4", "4A", "5", "6", "7", "8", "9A", "9B", "9C", "9D", "9E", "10", "11", "12", "13", "14"]
+    nil_row = ["NIL"] * 19
     
-    # NIL row
-    nil_row = ["NIL"] * 20
-    
-    # Create DataFrame
-    data = [col_numbers, nil_row]
+    data = [col_numbers,nil_row]
     df = pd.DataFrame(data, columns=columns)
     
-    # Store metadata for formatting
     df.attrs['company_name'] = company_name
     df.attrs['company_address'] = company_address
     df.attrs['title'] = f"STATEMENT - DBK - III - BRAND RATE-{brand_rate} {plant_code}-{month_display}"
@@ -778,11 +610,82 @@ def create_dbk3_sheet(company_name, company_address, brand_rate, plant_code, mon
     
     return df
 
+# def create_dbk3_sheet(company_name, company_address, brand_rate, plant_code, month_display,
+#                       product_description, commencement_date, place_left, place_right, current_date):
+#     """Create DBK-3 sheet structure with styled Excel formatting"""
+
+#     columns = [
+#         "SR. NO.", "DESCRIPTION", "TECHNICAL CHARACT- ERISTICS", "S.NO. IN DBK I STATE- MENT",
+#         "UNIT", "QUANTITY PURCHASED", "ASSES- SABLE VALUE (RS.)", "C. EXCISE TARIFF HEADING NO.",
+#         "EFFECTIVE RATE OF DUTY (%)", "BASIC EXCISE DUTY PAID", "EDU. CESS", "HIGHER EDU CESS",
+#         "ADDNL DUTY", "TOTAL DUTY", "NAME AND ADDRESS OF SUPPLIER", "GATE PASS NO AND DATE",
+#         "IS ASSES- SMENT OF DUTY FINAL ?", "Remarks per Unit(KG) Duty (RS)", "ASSASS- ABLE VALUE PER UNIT(KGS) (Rs)"
+#     ]
+
+#     col_numbers = ["1", "2", "3", "4", "4A", "5", "6", "7", "8", "9A", "9B", "9C", "9D", "9E", "10", "11", "12", "13", "14"]
+#     nil_row = ["NIL"] * 19
+#     blank_row = [""] * 19
+
+#     # Repeat 1 → blank → NIL → blank pattern few times
+#     data = []
+#     for _ in range(5):
+#         data += [col_numbers, blank_row, nil_row, blank_row]
+
+#     df = pd.DataFrame(data, columns=columns)
+
+#     # Save DataFrame temporarily to Excel
+#     excel_path = "DBK3_sheet_styled.xlsx"
+#     df.to_excel(excel_path, index=False)
+
+#     # Apply styling using openpyxl
+#     wb = load_workbook(excel_path)
+#     ws = wb.active
+#     ws.title = "DBK-3"
+
+#     # --- Define Styles ---
+#     header_fill = PatternFill("solid", fgColor="DCE6F1")
+#     row_fill = PatternFill("solid", fgColor="F8F9FA")
+#     border = Border(
+#         left=Side(style='thin', color='000000'),
+#         right=Side(style='thin', color='000000'),
+#         top=Side(style='thin', color='000000'),
+#         bottom=Side(style='thin', color='000000')
+#     )
+
+#     # --- Style Header ---
+#     for cell in ws[1]:
+#         cell.fill = header_fill
+#         cell.font = Font(bold=True)
+#         cell.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
+#         cell.border = border
+
+#     # --- Style Data Rows ---
+#     for row in ws.iter_rows(min_row=2, max_col=ws.max_column, max_row=ws.max_row):
+#         for cell in row:
+#             cell.fill = row_fill
+#             cell.border = border
+#             cell.alignment = Alignment(horizontal="center", vertical="center")
+
+#     # --- Certificate Section (bottom separated bordered cell) ---
+#     cert_row = ws.max_row + 2
+#     ws.merge_cells(f"A{cert_row}:S{cert_row + 3}")
+#     cert_cell = ws[f"A{cert_row}"]
+#     cert_cell.value = (
+#         f"Certified that the above particulars are correct and true to the best of my knowledge.\n\n"
+#         f"Place: {place_left}                               Signature: ______________________\n"
+#         f"Date: {current_date}                             ({place_right})"
+#     )
+#     cert_cell.alignment = Alignment(wrap_text=True, vertical="top", horizontal="left")
+#     cert_cell.border = border
+#     cert_cell.fill = PatternFill("solid", fgColor="FFF9C4")  # light yellow background
+
+#     wb.save(excel_path)
+#     return excel_path
+
 def create_dbk3a_sheet(company_name, company_address, brand_rate, plant_code, month_display,
                        product_description, commencement_date, place_left, place_right, current_date):
     """Create DBK-3A sheet structure"""
     
-    # Create simple DataFrame for data
     columns = [
         "SR. NO.", "DESCRIPTION", "TECHNICAL CHARACT- ERISTICS", "S.NO. IN DBK I STATE- MENT",
         "UNIT", "QUANTITY PURCHASED ORIGINALLY", "ASSES- SABLE VALUE (RS.)", "C. EXCISE TARIFF HEADING NO.",
@@ -791,17 +694,12 @@ def create_dbk3a_sheet(company_name, company_address, brand_rate, plant_code, mo
         "IS ASSES- SMENT OF DUTY FINAL ?", "STOCK AS ON", "ASSASS- ABLE VALUE PER UNIT(KGS) (Rs)", "DUTY UNIT(KGS)"
     ]
     
-    # Column numbers row
     col_numbers = ["1", "2", "3", "4", "4A", "5", "6", "7", "8", "9A", "9B", "9C", "9D", "9E", "10", "11", "12", "13", "14", "15"]
-    
-    # NIL row
     nil_row = ["NIL"] * 20
     
-    # Create DataFrame
     data = [col_numbers, nil_row]
     df = pd.DataFrame(data, columns=columns)
     
-    # Store metadata for formatting
     df.attrs['company_name'] = company_name
     df.attrs['company_address'] = company_address
     df.attrs['title'] = f"STATEMENT - DBK - IIIA - BRAND RATE-{brand_rate} {plant_code}-{month_display}"
@@ -814,10 +712,7 @@ def create_dbk3a_sheet(company_name, company_address, brand_rate, plant_code, mo
     return df
 
 def format_dbk3_sheets(file_path: Path, sheet_name: str, df: pd.DataFrame):
-    """
-    Apply beautiful formatting to DBK-3 or DBK-3A sheets after saving.
-    This creates the exact look from your image.
-    """
+    """Apply formatting to DBK-3 or DBK-3A sheets"""
     try:
         wb = load_workbook(file_path)
         
@@ -828,8 +723,7 @@ def format_dbk3_sheets(file_path: Path, sheet_name: str, df: pd.DataFrame):
         
         ws = wb[sheet_name]
         
-        # Get metadata
-        company_name = df.attrs.get('company_name', 'Autoliv India Private Limited')
+        company_name = df.attrs.get('company_name', '')
         company_address = df.attrs.get('company_address', '')
         title = df.attrs.get('title', '')
         description = df.attrs.get('description', '')
@@ -838,7 +732,6 @@ def format_dbk3_sheets(file_path: Path, sheet_name: str, df: pd.DataFrame):
         place_right = df.attrs.get('place_right', 'Bengaluru')
         current_date = df.attrs.get('current_date', '')
         
-        # Define styles
         thin_border = Border(
             left=Side(style='thin'),
             right=Side(style='thin'),
@@ -851,34 +744,32 @@ def format_dbk3_sheets(file_path: Path, sheet_name: str, df: pd.DataFrame):
         center_align = Alignment(horizontal='center', vertical='center', wrap_text=True)
         left_align = Alignment(horizontal='left', vertical='center', wrap_text=True)
         
-        # Clear existing content
         ws.delete_rows(1, ws.max_row)
         
-        # Row 1: Company Name (merged, bold, centered)
+        # Row 1: Company Name
         ws.merge_cells('A1:T1')
         ws['A1'] = company_name
         ws['A1'].font = Font(bold=True, size=12)
         ws['A1'].alignment = center_align
         ws['A1'].border = thin_border
         
-        # Row 2: Company Address (merged, centered)
+        # Row 2: Address
         ws.merge_cells('A2:T2')
         ws['A2'] = company_address
         ws['A2'].font = Font(size=9)
         ws['A2'].alignment = center_align
         ws['A2'].border = thin_border
         
-        # Row 3: Empty
         ws.row_dimensions[3].height = 5
         
-        # Row 4: Title (merged, bold, centered)
+        # Row 4: Title
         ws.merge_cells('A4:T4')
         ws['A4'] = title
         ws['A4'].font = title_font
         ws['A4'].alignment = center_align
         ws['A4'].border = thin_border
         
-        # Row 5: Description (merged, wrap text)
+        # Row 5: Description
         ws.merge_cells('A5:T5')
         ws['A5'] = description
         ws['A5'].font = Font(size=9)
@@ -886,7 +777,7 @@ def format_dbk3_sheets(file_path: Path, sheet_name: str, df: pd.DataFrame):
         ws['A5'].border = thin_border
         ws.row_dimensions[5].height = 30
         
-        # Row 6: Commencement (if exists for DBK-3)
+        # Row 6: Commencement (if exists)
         if commencement:
             ws.merge_cells('A6:T6')
             ws['A6'] = commencement
@@ -897,13 +788,11 @@ def format_dbk3_sheets(file_path: Path, sheet_name: str, df: pd.DataFrame):
         else:
             header_start = 7
         
-        # Row 7/8: Empty
         ws.row_dimensions[header_start - 1].height = 10
         
-        # Header rows (column names and numbers)
         header_row = header_start
         
-        # Write column headers from DataFrame
+        # Write headers
         for col_idx, col_name in enumerate(df.columns, start=1):
             cell = ws.cell(row=header_row, column=col_idx)
             cell.value = col_name
@@ -927,20 +816,17 @@ def format_dbk3_sheets(file_path: Path, sheet_name: str, df: pd.DataFrame):
             cell.alignment = center_align
             cell.border = thin_border
         
-        # Add empty rows
         for i in range(3):
             ws.row_dimensions[header_row + 3 + i].height = 15
         
         # Certificate section
         cert_row = header_row + 6
         
-        # Certificate header
         ws.merge_cells(f'A{cert_row}:T{cert_row}')
         ws[f'A{cert_row}'] = "C  E  R  T  I  F  I  C  A  T  E"
         ws[f'A{cert_row}'].font = Font(bold=True, size=11)
         ws[f'A{cert_row}'].alignment = center_align
         
-        # Certificate text
         cert_text = "Certfied that the particulars mentioned in this statement are correct to the best of my knowledge and belief and no claims for refund of duty in respect of any of the above mentioned materials/components procured against Gate Passes/subsidiary gate passes has been or will be lodged with the Central Excise Authorities."
         ws.merge_cells(f'A{cert_row + 2}:T{cert_row + 2}')
         ws[f'A{cert_row + 2}'] = cert_text
@@ -951,7 +837,6 @@ def format_dbk3_sheets(file_path: Path, sheet_name: str, df: pd.DataFrame):
         # Signature section
         sig_row = cert_row + 5
         
-        # Company name and CA signature
         ws.merge_cells(f'A{sig_row}:I{sig_row}')
         ws[f'A{sig_row}'] = company_name
         ws[f'A{sig_row}'].font = bold_font
@@ -962,214 +847,38 @@ def format_dbk3_sheets(file_path: Path, sheet_name: str, df: pd.DataFrame):
         ws[f'K{sig_row}'].font = Font(size=9)
         ws[f'K{sig_row}'].alignment = Alignment(horizontal='right', vertical='center')
         
-        # Authorised Signatory
         ws.merge_cells(f'A{sig_row + 1}:I{sig_row + 1}')
         ws[f'A{sig_row + 1}'] = "Authorised Signatory"
         ws[f'A{sig_row + 1}'].alignment = left_align
         
-        # Empty row
         ws.row_dimensions[sig_row + 2].height = 15
         
-        # Place
         ws[f'A{sig_row + 3}'] = f"Place"
         ws[f'B{sig_row + 3}'] = place_left
         ws[f'K{sig_row + 3}'] = f"Place"
         ws[f'L{sig_row + 3}'] = place_right
         
-        # Date
         ws[f'A{sig_row + 4}'] = f"Date"
         ws[f'B{sig_row + 4}'] = current_date
         ws[f'K{sig_row + 4}'] = f"Date"
         ws[f'L{sig_row + 4}'] = current_date
         
-        # Set print area and page setup
         ws.print_area = f'A1:T{sig_row + 4}'
         ws.page_setup.orientation = ws.ORIENTATION_LANDSCAPE
         ws.page_setup.paperSize = ws.PAPERSIZE_A4
         ws.page_setup.fitToPage = True
-        ws.page_setup.fitToHeight = 1
-        ws.page_setup.fitToWidth = 1
         
         wb.save(file_path)
         wb.close()
         
-        print(f"✨ Beautiful formatting applied to {sheet_name}")
+        print(f"✨ Formatted {sheet_name}")
         
     except Exception as e:
         print(f"❌ Error formatting {sheet_name}: {e}")
 
-
-# ========================================
-# Modified save_all_outputs function
-# ========================================
-
-def save_all_outputs(datasets: dict, month: str, config: dict):
-    """
-    Save all output datasets with formatted headers and titles.
-    """
-    output_dir = Path("./data/outputs") / month
-    output_dir.mkdir(parents=True, exist_ok=True)
-    
-    print(f"💾 Saving outputs for {month}...")
-
-    # File paths
-    main_file = output_dir / "DBK Working Sheet.xlsx"
-    backworking_file = output_dir / "Backworking Sheets.xlsx"
-
-    # Define sheet configurations with their titles
-    sheet_configs = {
-        # Main report sheets
-        "Export Statement": {
-            "file": "main",
-            "title": "Export Statement for Brand Rate Application",
-            "custom_format": False
-        },
-        "DBK-1": {
-            "file": "main",
-            "title": "DBK-1: Bill of Materials Statement",
-            "custom_format": False
-        },
-        "DBK-2": {
-            "file": "main",
-            "title": "DBK-2",
-            "custom_format": False
-        },
-        "DBK-2A": {
-            "file": "main",
-            "title": "DBK-2A",
-            "custom_format": False
-        },
-        "DBK-3": {
-            "file": "main",
-            "title": "DBK-3: Indigenous Purchases Statement",
-            "custom_format": True  # Special formatting
-        },
-        "DBK-3A": {
-            "file": "main",
-            "title": "DBK-3A: Additional Indigenous Purchases",
-            "custom_format": True  # Special formatting
-        },
-        "Consumption Sheet": {
-            "file": "main",
-            "title": "Consumption Sheet - Material Usage Analysis",
-            "custom_format": False
-        },
-        "Calculation Sheet": {
-            "file": "main",
-            "title": "Calculation Sheet - Drawback Computation",
-            "custom_format": False
-        },
-        "Annexure": {
-            "file": "main",
-            "title": "Annexure - Invoice-wise Summary",
-            "custom_format": False
-        },
-        "Value Addition Sheet": {
-            "file": "main",
-            "title": "Value Addition Calculation Sheet",
-            "custom_format": False
-        },
-        # Backworking sheets
-        "BOM": {
-            "file": "back",
-            "title": "Bill of Materials Working",
-            "custom_format": False
-        },
-        "New_BOM": {
-            "file": "back",
-            "title": "New BOM Processing Sheet",
-            "custom_format": False
-        },
-        "Back Working file - Consumption": {
-            "file": "back",
-            "title": "Back Working - Consumption Analysis",
-            "custom_format": False
-        }
-    }
-
-    # Create both Excel writers and save data
-    with pd.ExcelWriter(main_file, engine='openpyxl') as main_writer, \
-         pd.ExcelWriter(backworking_file, engine='openpyxl') as back_writer:
-        
-        for sheet_name, df in datasets.items():
-            if df.empty:
-                print(f"⚠️ Skipping empty sheet: {sheet_name}")
-                continue
-
-            # Get configuration for this sheet
-            sheet_config = sheet_configs.get(sheet_name, {
-                "file": "back",
-                "title": sheet_name,
-                "custom_format": False
-            })
-            
-            # Truncate sheet name to Excel's 31 character limit
-            safe_sheet_name = sheet_name[:31]
-            
-            # DBK-3 and DBK-3A: Write without offset (they have their own structure)
-            if sheet_config.get("custom_format"):
-                if sheet_config["file"] == "main":
-                    df.to_excel(main_writer, sheet_name=safe_sheet_name, index=False, header=False)
-                    print(f"  ✓ Added '{safe_sheet_name}' to main file (custom format)")
-                else:
-                    df.to_excel(back_writer, sheet_name=safe_sheet_name, index=False, header=False)
-                    print(f"  ✓ Added '{safe_sheet_name}' to backworking file (custom format)")
-            else:
-                # Write to appropriate file with data starting at row 7 (after headers)
-                if sheet_config["file"] == "main":
-                    df.to_excel(main_writer, sheet_name=safe_sheet_name, index=False, startrow=6)
-                    print(f"  ✓ Added '{safe_sheet_name}' to main file")
-                else:
-                    df.to_excel(back_writer, sheet_name=safe_sheet_name, index=False, startrow=6)
-                    print(f"  ✓ Added '{safe_sheet_name}' to backworking file")
-
-    # Now add headers to all sheets in main file (except custom formatted ones)
-    print(f"\n🎨 Formatting main file headers...")
-    for sheet_name, df in datasets.items():
-        if df.empty:
-            continue
-            
-        sheet_config = sheet_configs.get(sheet_name, {})
-        
-        if sheet_config.get("file") == "main":
-            safe_sheet_name = sheet_name[:31]
-            
-            # Apply custom formatting for DBK-3 and DBK-3A
-            if sheet_config.get("custom_format"):
-                format_dbk3_sheets(main_file, safe_sheet_name, df)
-                print(f"  ✨ Applied custom formatting to '{safe_sheet_name}'")
-            else:
-                title = sheet_config.get("title", sheet_name)
-                add_sheet_header(main_file, safe_sheet_name, title, config)
-                print(f"  ✓ Formatted '{safe_sheet_name}'")
-
-    # Add headers to backworking file
-    print(f"\n🎨 Formatting backworking file headers...")
-    for sheet_name, df in datasets.items():
-        if df.empty:
-            continue
-            
-        sheet_config = sheet_configs.get(sheet_name, {})
-        
-        if sheet_config.get("file") == "back":
-            safe_sheet_name = sheet_name[:31]
-            
-            # Apply custom formatting if needed
-            if sheet_config.get("custom_format"):
-                format_dbk3_sheets(backworking_file, safe_sheet_name, df)
-                print(f"  ✨ Applied custom formatting to '{safe_sheet_name}'")
-            else:
-                title = sheet_config.get("title", sheet_name)
-                add_sheet_header(backworking_file, safe_sheet_name, title, config)
-                print(f"  ✓ Formatted '{safe_sheet_name}'")
-
-    print(f"\n✅ Saved main report: {main_file}")
-    print(f"✅ Saved backworking file: {backworking_file}")
-
-def create_consumption_sheet(dbk2_df: pd.DataFrame, dbk2a_df: pd.DataFrame,
-                           consumption_pivot: pd.DataFrame) -> pd.DataFrame:
-    """Create Consumption sheet based on steps 52-54."""
-    print("Creating Consumption Sheet...")
+def create_consumption_sheet(dbk2_df: pd.DataFrame, dbk2a_df: pd.DataFrame, consumption_pivot: pd.DataFrame) -> pd.DataFrame:
+    """Create Consumption sheet (Steps 52-54)"""
+    print("📊 Creating Consumption Sheet...")
     
     all_boe = pd.concat([dbk2_df, dbk2a_df], ignore_index=True)
     
@@ -1178,175 +887,214 @@ def create_consumption_sheet(dbk2_df: pd.DataFrame, dbk2a_df: pd.DataFrame,
     
     consumption_sheet = all_boe.copy()
     
-    if 'Part Number' in consumption_sheet.columns and not consumption_pivot.empty:
-        qty_lookup = consumption_pivot.set_index('Part Number')['Export Quantity'].to_dict()
-        consumption_sheet['Qty Consumed'] = consumption_sheet['Part Number'].map(qty_lookup)
+    # Step 53: Map consumed quantity
+    if 'DESCRIPTION' in consumption_sheet.columns and 'part no' in consumption_pivot.columns:
+        # Create lookup from consumption pivot
+        qty_lookup = consumption_pivot.set_index('part no')['Total Export quantity'].to_dict()
+        
+        # Map using description or part number matching
+        consumption_sheet['Qty Consumed'] = 0
+        for idx, row in consumption_sheet.iterrows():
+            desc = str(row.get('DESCRIPTION', ''))
+            for part_no, qty in qty_lookup.items():
+                if part_no in desc:
+                    consumption_sheet.at[idx, 'Qty Consumed'] = qty
+                    break
     
-    if 'Available Qty' in consumption_sheet.columns and 'Qty Consumed' in consumption_sheet.columns:
+    # Step 54: Calculate balanced quantity
+    if 'QTY. IMPORTED ORIGINALY' in consumption_sheet.columns and 'Qty Consumed' in consumption_sheet.columns:
+        consumption_sheet['Available Qty'] = consumption_sheet['QTY. IMPORTED ORIGINALY']
         consumption_sheet['Balanced'] = consumption_sheet['Available Qty'] - consumption_sheet['Qty Consumed']
     
-    print(f"✅ Created Consumption Sheet with {len(consumption_sheet)} rows")
+    print(f"✅ Consumption Sheet created: {len(consumption_sheet)} rows")
     return consumption_sheet
 
-
-def create_calculation_sheet(export_df: pd.DataFrame, consumption_sheet: pd.DataFrame) -> pd.DataFrame:
-    """Create Calculation sheet based on steps 55-71."""
+def create_calculation_sheet(export_df: pd.DataFrame, consumption_sheet: pd.DataFrame, dbk1_df: pd.DataFrame) -> pd.DataFrame:
+    """Create Calculation sheet (Steps 55-71)"""
     print("🧮 Creating Calculation Sheet...")
     
     if export_df.empty:
         return pd.DataFrame()
     
+    # Step 55-56: Create count pivots
     if 'Part Number of Export Product' in export_df.columns:
         count_pivot = export_df.groupby('Part Number of Export Product').size().reset_index(name='Count')
-        inv_pivot = export_df.groupby(['Part Number of Export Product', 'SR']).size().reset_index(name='Count')
     else:
         return pd.DataFrame()
     
-    calc_df = export_df.copy()
-    calc_df['Seq'] = 0
+    # Build calculation sheet
+    calc_rows = []
     
-    required_fields = [
-        'Invoice Number', 'Invoice Date', 'SB No', 'SB Date', 'LEO Date',
-        'Part Number of Export Product', 'Export Product Qty (Nos)',
-        'NET Wt.', 'FOB Value as per SB (Rs)'
-    ]
+    for _, count_row in count_pivot.iterrows():
+        part_no = count_row['Part Number of Export Product']
+        count = count_row['Count']
+        
+        # Get matching export records
+        part_exports = export_df[export_df['Part Number of Export Product'] == part_no]
+        
+        # Add rows for each invoice
+        for idx, exp_row in part_exports.iterrows():
+            calc_rows.append({
+                'Seq': exp_row.get('SR', 0),
+                'Invoice Number': exp_row.get('INVOICE NO', ''),
+                'Invoice Date': exp_row.get('Invoice Date', ''),
+                'SB No': exp_row.get('SB No', ''),
+                'SB Date': exp_row.get('SB Date', ''),
+                'LEO Date': exp_row.get('LEO  Date', ''),
+                'Part Number of Export Product': part_no,
+                'DESCRIPTION': exp_row.get('DESCRIPTION  OF  THE EXPORT  PRODUCT AS  PER  SHIPPING  BILL', ''),
+                'Export Product Qty (Nos)': exp_row.get('QTY(Nos)', 0),
+                'NET Wt': exp_row.get('NET Wt', 0),
+                'FOB VALUE OF EXPORT PRODUCT (Rs.)': exp_row.get('FOB VALUE as per SB (Rs)', 0)
+            })
+        
+        # Add total row
+        calc_rows.append({
+            'Seq': 'Total',
+            'Part Number of Export Product': part_no,
+            'Export Product Qty (Nos)': part_exports['QTY(Nos)'].sum(),
+            'NET Wt': part_exports['NET Wt'].sum(),
+            'FOB VALUE OF EXPORT PRODUCT (Rs.)': part_exports['FOB VALUE as per SB (Rs)'].sum()
+        })
     
-    if not consumption_sheet.empty and 'PER UNIT A. VALUE (Rs.)' in consumption_sheet.columns:
-        per_unit_pivot = consumption_sheet.groupby('Description').agg({
+    calc_df = pd.DataFrame(calc_rows)
+    
+    # Steps 70-71: Add customs duty and assessable value
+    if not consumption_sheet.empty and 'DESCRIPTION' in consumption_sheet.columns:
+        # Create per unit duty lookup
+        per_unit_pivot = consumption_sheet.groupby('DESCRIPTION').agg({
             'Qty Consumed': 'sum',
-            'Amt Claimed': 'sum',
-            'PER UNIT A. VALUE (Rs.)': 'mean'
+            'AMOUNT  OF  DUTY PAID (Rs.)': 'sum',
+            'ASSES-SABLE-VALUE(RS.)': 'mean'
         }).reset_index()
         
         per_unit_pivot['Customs Duty Per Unit'] = (
-            per_unit_pivot['Amt Claimed'] / per_unit_pivot['Qty Consumed']
+            per_unit_pivot['AMOUNT  OF  DUTY PAID (Rs.)'] / per_unit_pivot['Qty Consumed']
         )
         
-        if 'Part Number of Export Product' in calc_df.columns:
-            duty_lookup = per_unit_pivot.set_index('Description')['Customs Duty Per Unit'].to_dict()
-            assess_lookup = per_unit_pivot.set_index('Description')['PER UNIT A. VALUE (Rs.)'].to_dict()
-            
-            calc_df['Customs Duty Per Unit (Rs.)'] = calc_df['Part Number of Export Product'].map(duty_lookup)
-            calc_df['Assess-able Value Per Unit (Rs.)'] = calc_df['Part Number of Export Product'].map(assess_lookup)
+        duty_lookup = per_unit_pivot.set_index('DESCRIPTION')['Customs Duty Per Unit'].to_dict()
+        assess_lookup = per_unit_pivot.set_index('DESCRIPTION')['ASSES-SABLE-VALUE(RS.)'].to_dict()
+        
+        calc_df['CUSTOMS DUTY PER UNIT (Rs.)'] = calc_df['DESCRIPTION'].map(duty_lookup)
+        calc_df['ASSESS-ABLE VALUE PER UNIT (Rs.)'] = calc_df['DESCRIPTION'].map(assess_lookup)
+        
+        # Calculate total drawback
+        calc_df['DRAW-BACK AMT. TOTAL (Rs.)'] = (
+            calc_df['Export Product Qty (Nos)'] * calc_df['CUSTOMS DUTY PER UNIT (Rs.)']
+        )
+        
+        # Calculate CIF value
+        calc_df['CIF VALUE TOTAL (Rs.)'] = (
+            calc_df['Export Product Qty (Nos)'] * calc_df['ASSESS-ABLE VALUE PER UNIT (Rs.)']
+        )
     
-    print(f"✅ Created Calculation Sheet with {len(calc_df)} rows")
+    print(f"✅ Calculation Sheet created: {len(calc_df)} rows")
     return calc_df
 
-
 def create_annexures(export_df: pd.DataFrame, calc_df: pd.DataFrame) -> tuple:
-    """Create Annexure sheets based on steps 72-87."""
+    """Create Annexure sheets (Steps 72-87)"""
     print("📎 Creating Annexures...")
     
+    # Step 72-75: Invoice-wise annexure
     annexure_inv = export_df.copy()
-    
-    if 'TOTAL DRAWBACK CLAIM (Rs.)' in annexure_inv.columns:
-        annexure_inv['TOTAL DRAWBACK CLAIM (Rs.)'] = 0
+    annexure_inv['TOTAL DRAWBACK CLAIM (Rs.)'] = 0
     
     if not calc_df.empty and 'DRAW-BACK AMT. TOTAL (Rs.)' in calc_df.columns:
-        drawback_lookup = calc_df.set_index('Invoice Number')['DRAW-BACK AMT. TOTAL (Rs.)'].to_dict()
-        if 'Invoice Number' in annexure_inv.columns:
-            annexure_inv['TOTAL DRAWBACK CLAIM (Rs.)'] = annexure_inv['Invoice Number'].map(drawback_lookup)
+        # Get total drawback per invoice
+        drawback_totals = calc_df[calc_df['Seq'] == 'Total'].copy()
+        if 'Invoice Number' in drawback_totals.columns:
+            drawback_lookup = drawback_totals.set_index('Invoice Number')['DRAW-BACK AMT. TOTAL (Rs.)'].to_dict()
+            annexure_inv['TOTAL DRAWBACK CLAIM (Rs.)'] = annexure_inv['INVOICE NO'].map(drawback_lookup)
     
+    # Steps 76-81: SB-wise annexure
     if 'SB No' in annexure_inv.columns:
-        annexure_sb = annexure_inv.groupby(['SB No', 'SB Date', 'LEO Date']).agg({
-            'Export Product Qty (Nos)': 'sum',
-            'TOTAL DRAWBACK CLAIM (Rs.)': 'sum'
+        annexure_sb = annexure_inv.groupby(['SB No', 'SB Date', 'LEO  Date']).agg({
+            'QTY(Nos)': 'sum',
+            'TOTAL DRAWBACK CLAIM (Rs.)': 'sum',
+            'FOB VALUE as per SB (Rs)': 'sum'
         }).reset_index()
         
-        fob_pivot = export_df.groupby('SB No')['FOB Value as per SB (Rs)'].sum().reset_index()
-        annexure_sb = annexure_sb.merge(fob_pivot, on='SB No', how='left')
+        annexure_sb.columns = ['SB No', 'SB Date', 'LEO Date', 'Qty (Nos)', 
+                               'TOTAL DRAWBACK CLAIM (Rs.)', 'FOB VALUE as per SB (Rs)']
     else:
         annexure_sb = pd.DataFrame()
     
+    # Steps 85-87: Value addition
     value_addition = pd.DataFrame()
     if not calc_df.empty and 'SB No' in calc_df.columns:
-        va_pivot = calc_df.groupby('SB No').agg({
-            'FOB VALUE OF EXPORT PRODUCT (Rs.)': 'sum',
-            'CIF VALUE TOTAL (Rs.)': 'sum'
-        }).reset_index()
+        va_totals = calc_df[calc_df['Seq'] == 'Total'].copy()
         
-        if len(va_pivot) > 0:
-            va_pivot['VA'] = ((va_pivot['FOB VALUE OF EXPORT PRODUCT (Rs.)'] - 
-                             va_pivot['CIF VALUE TOTAL (Rs.)']) / 
-                            va_pivot['CIF VALUE TOTAL (Rs.)']) * 100
-        
-        value_addition = va_pivot
+        if len(va_totals) > 0 and 'FOB VALUE OF EXPORT PRODUCT (Rs.)' in va_totals.columns:
+            va_pivot = va_totals.groupby('SB No').agg({
+                'FOB VALUE OF EXPORT PRODUCT (Rs.)': 'sum',
+                'CIF VALUE TOTAL (Rs.)': 'sum'
+            }).reset_index()
+            
+            va_pivot['VA%'] = ((va_pivot['FOB VALUE OF EXPORT PRODUCT (Rs.)'] - 
+                               va_pivot['CIF VALUE TOTAL (Rs.)']) / 
+                              va_pivot['CIF VALUE TOTAL (Rs.)']) * 100
+            
+            value_addition = va_pivot
     
-    print(f"✅ Created Annexures: Invoice-wise ({len(annexure_inv)} rows), SB-wise ({len(annexure_sb)} rows)")
+    print(f"✅ Annexures created")
     return annexure_inv, annexure_sb, value_addition
-
 
 def create_dbk_sr_numbers(dbk1_df: pd.DataFrame, dbk2_df: pd.DataFrame, 
                          dbk2a_df: pd.DataFrame, calc_df: pd.DataFrame,
                          consumption_sheet: pd.DataFrame) -> dict:
-    """Create DBK serial numbers mapping based on steps 88-94."""
+    """Create DBK serial numbers mapping (Steps 88-94)"""
     print("🔢 Creating DBK Serial Numbers...")
     
     if dbk1_df.empty:
         return {}
     
-    if 'Description' in dbk1_df.columns and 'Sr no.' in dbk1_df.columns:
-        dbk_sr_pivot = dbk1_df.groupby('Description')['Sr no.'].apply(list).reset_index()
+    # Step 89-92: Create pivot and concatenate serial numbers
+    if 'Name of the material /component' in dbk1_df.columns and 'Sr No' in dbk1_df.columns:
+        dbk_sr_pivot = dbk1_df.groupby('Name of the material /component')['Sr No'].apply(
+            lambda x: '&'.join(map(str, x))
+        ).reset_index()
         
-        dbk_sr_pivot['Serial_Numbers'] = dbk_sr_pivot['Sr no.'].apply(
-            lambda x: '&'.join(map(str, x)) if isinstance(x, list) else str(x)
-        )
-        
+        dbk_sr_pivot.columns = ['Description', 'Serial_Numbers']
         sr_lookup = dbk_sr_pivot.set_index('Description')['Serial_Numbers'].to_dict()
         
-        for df_name, df in [('DBK-II', dbk2_df), ('DBK-IIA', dbk2a_df), 
-                           ('Calculation', calc_df), ('Consumption', consumption_sheet)]:
-            if not df.empty and 'Description' in df.columns:
-                df['S.NO. IN DBK I STATEMENT'] = df['Description'].map(sr_lookup)
+        # Step 93: Apply to all sheets
+        for df in [dbk2_df, dbk2a_df, calc_df, consumption_sheet]:
+            if not df.empty and 'DESCRIPTION' in df.columns:
+                df['S.NO. IN DBK I STATEMENT'] = df['DESCRIPTION'].map(sr_lookup)
         
-        print("✅ Added DBK serial number mappings")
+        print("✅ DBK serial number mappings added")
         return sr_lookup
     
     return {}
 
-
 def add_sheet_header(file_path: Path, sheet_name: str, title: str, config: dict):
-    """
-    Add formatted header (company name, address, sheet title) to a sheet.
-    
-    Parameters:
-        file_path: Path to the Excel file
-        sheet_name: Name of the sheet to format
-        title: Title to display in row 4
-        config: Configuration dictionary with company info
-    """
+    """Add formatted header to a sheet"""
     try:
         wb = load_workbook(file_path)
         
         if sheet_name not in wb.sheetnames:
-            print(f"⚠️ Sheet '{sheet_name}' not found in workbook")
             wb.close()
             return
         
         ws = wb[sheet_name]
         
-        # Determine the number of columns to merge
         max_col = ws.max_column if ws.max_column > 1 else 15
-        merge_range = f"A1:{chr(64 + max_col)}1"
-        merge_range_2 = f"A2:{chr(64 + max_col)}2"
-        merge_range_4 = f"A4:{chr(64 + max_col)}4"
+        merge_range = f"A1:{get_column_letter(max_col)}1"
+        merge_range_2 = f"A2:{get_column_letter(max_col)}2"
+        merge_range_4 = f"A4:{get_column_letter(max_col)}4"
         
-        # Merge cells for header rows
         ws.merge_cells(merge_range)
         ws.merge_cells(merge_range_2)
         ws.merge_cells(merge_range_4)
         
-        # Set content
         ws['A1'] = config.get('company', 'Company Name')
         ws['A2'] = config.get('office_address', 'Office Address')
         ws['A4'] = title
         
-        # Set fonts
         ws['A1'].font = Font(size=14, bold=True)
         ws['A2'].font = Font(size=10)
         ws['A4'].font = Font(size=10, bold=True)
         
-        # Set alignment
         for cell in ['A1', 'A2', 'A4']:
             ws[cell].alignment = Alignment(horizontal='center', vertical='center')
         
@@ -1356,127 +1104,59 @@ def add_sheet_header(file_path: Path, sheet_name: str, title: str, config: dict)
         print(f"❌ Error formatting sheet '{sheet_name}': {e}")
 
 def save_all_outputs(datasets: dict, month: str, config: dict):
-    """
-    Save all output datasets with formatted headers and titles.
-    """
+    """Save all output datasets with formatted headers"""
     output_dir = Path("./data/outputs") / month
     output_dir.mkdir(parents=True, exist_ok=True)
     
     print(f"💾 Saving outputs for {month}...")
 
-    # File paths
     main_file = output_dir / "DBK Working Sheet.xlsx"
     backworking_file = output_dir / "Backworking Sheets.xlsx"
 
-    # Define sheet configurations with their titles
     sheet_configs = {
-        # Main report sheets
-        "Export Statement": {
-            "file": "main",
-            "title": "Export Statement for Brand Rate Application",
-            "custom_format": False
-        },
-        "DBK-1": {
-            "file": "main",
-            "title": "DBK-1: Bill of Materials Statement",
-            "custom_format": False
-        },
-        "DBK-2": {
-            "file": "main",
-            "title": "DBK-2",
-            "custom_format": False
-        },
-        "DBK-2A": {
-            "file": "main",
-            "title": "DBK-2A",
-            "custom_format": False
-        },
-        "DBK-3": {
-            "file": "main",
-            "title": "DBK-3: Indigenous Purchases Statement",
-            "custom_format": True  # Special formatting
-        },
-        "DBK-3A": {
-            "file": "main",
-            "title": "DBK-3A: Additional Indigenous Purchases",
-            "custom_format": True  # Special formatting
-        },
-        "Consumption Sheet": {
-            "file": "main",
-            "title": "Consumption Sheet - Material Usage Analysis",
-            "custom_format": False
-        },
-        "Calculation Sheet": {
-            "file": "main",
-            "title": "Calculation Sheet - Drawback Computation",
-            "custom_format": False
-        },
-        "Annexure": {
-            "file": "main",
-            "title": "Annexure - Invoice-wise Summary",
-            "custom_format": False
-        },
-        "Value Addition Sheet": {
-            "file": "main",
-            "title": "Value Addition Calculation Sheet",
-            "custom_format": False
-        },
-        # Backworking sheets
-        "BOM": {
-            "file": "back",
-            "title": "Bill of Materials Working",
-            "custom_format": False
-        },
-        "New_BOM": {
-            "file": "back",
-            "title": "New BOM Processing Sheet",
-            "custom_format": False
-        },
-        "Back Working file - Consumption": {
-            "file": "back",
-            "title": "Back Working - Consumption Analysis",
-            "custom_format": False
-        }
+        "Export Statement": {"file": "main", "title": "Export Statement for Brand Rate Application", "custom_format": False},
+        "DBK-1": {"file": "main", "title": "DBK-1: Bill of Materials Statement", "custom_format": False},
+        "DBK-2": {"file": "main", "title": "DBK-2", "custom_format": False},
+        "DBK-2A": {"file": "main", "title": "DBK-2A", "custom_format": False},
+        "DBK-3": {"file": "main", "title": "DBK-3: Indigenous Purchases Statement", "custom_format": True},
+        "DBK-3A": {"file": "main", "title": "DBK-3A: Additional Indigenous Purchases", "custom_format": True},
+        "Consumption Sheet": {"file": "main", "title": "Consumption Sheet - Material Usage Analysis", "custom_format": False},
+        "Calculation Sheet": {"file": "main", "title": "Calculation Sheet - Drawback Computation", "custom_format": False},
+        "Annexure Invoice": {"file": "main", "title": "Annexure - Invoice-wise Summary", "custom_format": False},
+        "Annexure SB": {"file": "main", "title": "Annexure - SB-wise Summary", "custom_format": False},
+        "Value Addition Sheet": {"file": "main", "title": "Value Addition Calculation Sheet", "custom_format": False},
+        "BOM": {"file": "back", "title": "Bill of Materials Working", "custom_format": False},
+        "Consumption Pivot": {"file": "back", "title": "Consumption Pivot - Export Quantities", "custom_format": False},
+        "Consumption Pivot DBK": {"file": "back", "title": "Consumption Pivot with DBK colomn - Export Quantities", "custom_format": False}
     }
 
-    # Create both Excel writers and save data
     with pd.ExcelWriter(main_file, engine='openpyxl') as main_writer, \
          pd.ExcelWriter(backworking_file, engine='openpyxl') as back_writer:
         
         for sheet_name, df in datasets.items():
             if df.empty:
-                print(f"⚠️ Skipping empty sheet: {sheet_name}")
                 continue
 
-            # Get configuration for this sheet
             sheet_config = sheet_configs.get(sheet_name, {
                 "file": "back",
                 "title": sheet_name,
                 "custom_format": False
             })
             
-            # Truncate sheet name to Excel's 31 character limit
             safe_sheet_name = sheet_name[:31]
             
-            # DBK-3 and DBK-3A: Write without offset (they have their own structure)
             if sheet_config.get("custom_format"):
                 if sheet_config["file"] == "main":
                     df.to_excel(main_writer, sheet_name=safe_sheet_name, index=False, header=False)
-                    print(f"  ✓ Added '{safe_sheet_name}' to main file (custom format)")
                 else:
                     df.to_excel(back_writer, sheet_name=safe_sheet_name, index=False, header=False)
-                    print(f"  ✓ Added '{safe_sheet_name}' to backworking file (custom format)")
             else:
-                # Write to appropriate file with data starting at row 7 (after headers)
                 if sheet_config["file"] == "main":
                     df.to_excel(main_writer, sheet_name=safe_sheet_name, index=False, startrow=6)
-                    print(f"  ✓ Added '{safe_sheet_name}' to main file")
                 else:
                     df.to_excel(back_writer, sheet_name=safe_sheet_name, index=False, startrow=6)
-                    print(f"  ✓ Added '{safe_sheet_name}' to backworking file")
 
-    # Now add headers to all sheets in main file (except custom formatted ones)
-    print(f"\n🎨 Formatting main file headers...")
+    # Apply formatting
     for sheet_name, df in datasets.items():
         if df.empty:
             continue
@@ -1486,17 +1166,12 @@ def save_all_outputs(datasets: dict, month: str, config: dict):
         if sheet_config.get("file") == "main":
             safe_sheet_name = sheet_name[:31]
             
-            # Apply custom formatting for DBK-3 and DBK-3A
             if sheet_config.get("custom_format"):
                 format_dbk3_sheets(main_file, safe_sheet_name, df)
-                print(f"  ✨ Applied custom formatting to '{safe_sheet_name}'")
             else:
                 title = sheet_config.get("title", sheet_name)
                 add_sheet_header(main_file, safe_sheet_name, title, config)
-                print(f"  ✓ Formatted '{safe_sheet_name}'")
 
-    # Add headers to backworking file
-    print(f"\n🎨 Formatting backworking file headers...")
     for sheet_name, df in datasets.items():
         if df.empty:
             continue
@@ -1505,22 +1180,15 @@ def save_all_outputs(datasets: dict, month: str, config: dict):
         
         if sheet_config.get("file") == "back":
             safe_sheet_name = sheet_name[:31]
-            
-            # Apply custom formatting if needed
-            if sheet_config.get("custom_format"):
-                format_dbk3_sheets(backworking_file, safe_sheet_name, df)
-                print(f"  ✨ Applied custom formatting to '{safe_sheet_name}'")
-            else:
-                title = sheet_config.get("title", sheet_name)
-                add_sheet_header(backworking_file, safe_sheet_name, title, config)
-                print(f"  ✓ Formatted '{safe_sheet_name}'")
+            title = sheet_config.get("title", sheet_name)
+            add_sheet_header(backworking_file, safe_sheet_name, title, config)
 
-    print(f"\n✅ Saved main report: {main_file}")
+    print(f"✅ Saved main report: {main_file}")
     print(f"✅ Saved backworking file: {backworking_file}")
 
 
 def main():
-    """Main processing function implementing all 94 steps."""
+    """Main processing function implementing all 94 steps"""
     print("🚀 Starting Autoliv DBK Automation Process")
     print("=" * 50)
     
@@ -1530,7 +1198,6 @@ def main():
     datasets = read_input_files(Path("./data/inputs"), config)
     
     months = config.get("months", [])
-    print('Month length ', len(months))
     
     for i, month in enumerate(months):
         print(f"\n📅 Processing {month}")
@@ -1539,94 +1206,126 @@ def main():
         month_data = datasets.get(month, {})
         output_datasets = {}
         
+        # Get current month data
         sb_df = month_data.get("sb", pd.DataFrame())
         current_esr_df = month_data.get("export_sales", pd.DataFrame())
         boe_df = month_data.get("boe", pd.DataFrame())
-        bom_df = month_data.get("bom", pd.DataFrame())
         
-        print('i + 1', i + 1)
+        # Get previous month data (for fallback Export Item No.)
         previous_month = months[i + 1] if i + 1 < len(months) else None
-        print('previous_month', previous_month)
         previous_month_data = datasets.get(previous_month, {}) if previous_month else {}
-        print('previous_month_data keys:', previous_month_data.keys())
         previous_esr_df = previous_month_data.get("export_sales", pd.DataFrame())
-        print(f"current_esr_df shape: {current_esr_df.shape}")
-        print(f"previous_esr_df shape: {previous_esr_df.shape}")
-        print(f"🔁 Previous month: {previous_month}")
-
+        
         if sb_df.empty:
             print(f"⚠️ No SB data for {month}, skipping...")
             continue
 
-        # Process SB data
+        # ===== STEP 1-15: Process SB Data =====
         processed_sb = process_sb_data(sb_df, current_esr_df, previous_esr_df, config, month)
-        print('Saving processed SB data...')
-        processed_sb.to_excel(f"./data/outputs/{month}/Data for DBK.xlsx", sheet_name="Data For DBK", index=False)        
+        
+        # Save processed SB data
+        month_output = Path("./data/outputs") / month
+        month_output.mkdir(parents=True, exist_ok=True)
+        processed_sb.to_excel(month_output / "Data for DBK.xlsx", sheet_name="Data For DBK", index=False)
+        print(f"✅ Saved Data for DBK")
     
-        # Create Export Statement
+        # ===== STEP 16-19: Create Export Statement =====
         export_statement = create_export_statement(processed_sb, config, month)
         output_datasets["Export Statement"] = export_statement
         
-        # Create BOM Working
+        # ===== STEP 20-42: Create BOM Working and DBK-1 =====
         bom_file_path = f"./data/inputs/{month}/BOMWORKING.xlsx"
-        bom_parts, new_bom = create_bom_working(
+        bom_working_df, _ = create_bom_working(
             export_statement,
             bom_file=bom_file_path,
             bom_sheet="BOM",
             config=config,
             month=month
         )
-        output_datasets["BOM"] = bom_parts  # Add BOM to backworking sheets
-        output_datasets["DBK-1"] = bom_parts  # Also add as DBK-1 for main file
+        output_datasets["BOM"] = bom_working_df
+        output_datasets["DBK-1"] = bom_working_df
         
-        # Create consumption data for DBK-2 and DBK-2A
-        cols_to_keep = ["Sr No", "Name of the material /component", "part no", "Export quantity"]
-        available_cols = [c for c in cols_to_keep if c in bom_parts.columns]
-            
-        dbk1_df = output_datasets["DBK-1"]
-
+        # ===== STEP 43-47: Create Consumption Pivot =====
         if (
-            not dbk1_df.empty
-            and "part no" in dbk1_df.columns
-            and "Export quantity" in dbk1_df.columns
+            not bom_working_df.empty
+            and "part no" in bom_working_df.columns
+            and "Export quantity" in bom_working_df.columns
         ):
+            # Filter out Export Product rows
+            dbk_items = bom_working_df[~bom_working_df['Sr No'].astype(str).str.contains('Export Product', na=False)]
+
+            # Create consumption pivot
             consumption_df = (
-                dbk1_df.groupby(["part no", "Name of the material /component"], as_index=False)["Export quantity"]
+                dbk_items.groupby(["part no", "Name of the material /component"], as_index=False)["Export quantity"]
                 .sum()
                 .rename(columns={"Export quantity": "Total Export quantity"})
             )
-            output_datasets["Back Working file - Consumption"] = consumption_df
-            print(f"✅ Created consumption dataframe with {len(consumption_df)} rows")
+            consumption_df_dbk = (
+                dbk_items.groupby(["Sr No","part no", "Name of the material /component"], as_index=False)["Export quantity"]
+                .sum()
+                .rename(columns={"Export quantity": "Total Export quantity"})
+            )
+            output_datasets["Consumption Pivot"] = consumption_df
+            output_datasets["Consumption Pivot DBK"] = consumption_df_dbk
+            print(f"✅ Created consumption pivot: {len(consumption_df)} rows")
+            print(f"✅ Created Consumption Pivot DBK: {len(consumption_df_dbk)} rows")
         else:
             consumption_df = pd.DataFrame(
                 columns=["part no", "Name of the material /component", "Total Export quantity"]
             )
-            output_datasets["Back Working file - Consumption"] = consumption_df
-            print("⚠️ Created empty consumption dataframe")
+            consumption_df_dbk = pd.DataFrame(
+                columns=["Sr No","part no", "Name of the material /component","Total Export quantity"]
+            )
+            output_datasets["Consumption Pivot"] = consumption_df
+            output_datasets["Consumption Pivot DBK"] = consumption_df_dbk
         
-        # Create DBK-2 and DBK-2A
-        print(f"\n🔄 Creating DBK-2 and DBK-2A statements...")
-        print(f"   BOE data rows: {len(boe_df)}")
-        print(f"   Consumption data rows: {len(consumption_df)}")
-        
+        # ===== STEP 48-51: Create DBK-2 and DBK-2A =====
         dbk2, dbk2a = create_dbk_statements(
             boe_df=boe_df,
             consumption_df=consumption_df,
             month=month,
             config=config
         )
-        
-        # Add to output datasets with exact sheet names
         output_datasets["DBK-2"] = dbk2
         output_datasets["DBK-2A"] = dbk2a
+        
+        # ===== Create DBK-3 and DBK-3A =====
         dbk3, dbk3a = create_dbk3_statements(config=config, month=month)
         output_datasets["DBK-3"] = dbk3
         output_datasets["DBK-3A"] = dbk3a
-        print(f"\n📊 Output datasets summary:")
+        
+        # ===== STEP 52-54: Create Consumption Sheet =====
+        consumption_sheet = create_consumption_sheet(dbk2, dbk2a, consumption_df)
+        output_datasets["Consumption Sheet"] = consumption_sheet
+        
+        # ===== STEP 55-71: Create Calculation Sheet =====
+        calculation_sheet = create_calculation_sheet(export_statement, consumption_sheet, bom_working_df)
+        output_datasets["Calculation Sheet"] = calculation_sheet
+        
+        # ===== STEP 72-87: Create Annexures =====
+        annexure_inv, annexure_sb, value_addition = create_annexures(export_statement, calculation_sheet)
+        output_datasets["Annexure Invoice"] = annexure_inv
+        output_datasets["Annexure SB"] = annexure_sb
+        output_datasets["Value Addition Sheet"] = value_addition
+        
+        # ===== STEP 88-94: Create DBK Serial Numbers =====
+        dbk_sr_mapping = create_dbk_sr_numbers(
+            bom_working_df, dbk2, dbk2a, calculation_sheet, consumption_sheet
+        )
+        
+        # Update datasets with serial numbers
+        if dbk_sr_mapping:
+            output_datasets["DBK-2"] = dbk2
+            output_datasets["DBK-2A"] = dbk2a
+            output_datasets["Calculation Sheet"] = calculation_sheet
+            output_datasets["Consumption Sheet"] = consumption_sheet
+        
+        # ===== Summary =====
+        print(f"\n📊 Output datasets summary for {month}:")
         for sheet_name, df in output_datasets.items():
             print(f"   - {sheet_name}: {len(df)} rows")
         
-        # Save all outputs
+        # ===== Save All Outputs =====
         save_all_outputs(output_datasets, month, config)
         
         print(f"✅ Completed processing for {month}")
