@@ -1,13 +1,15 @@
 company: 'Autoliv India Pvt Limited'
 office_address: 'Plot No 31, 32-P , 33-P, HiTech Def Jala Industrial Area, Hobli-Bengaluru 562149'
-months: ["October","September"]
+months: ["may"]
 
 inputs:
   sb: "Consolidated SB Data.xlsx"      
   export_sales: "Export sales.xls"     
-  boe: "Total BoE from 2021.xlsx"         
+  boe: "Total BoEs from 2022-Apr 2024.xlsx"  
+  boe_cs: "Consumption mapping.xlsx"       
   bom: "BOMWORKING.xlsx"               
-  br: "BRAND RATE.xlsx"               
+  br: "BRAND RATE.xlsx" 
+  dbk: "Data for DBK.xlsx"              
 
 filter_conditions:
   scheme_codes: [19, 43]
@@ -22,3 +24,11 @@ product_description: "Safety Air Bags, Seat Belts & Steering Wheels"
 commencement_date: "01-04-2023"
 place_left: "Pune"
 place_right: "Bengaluru"
+Aplication_no: "51 - MAY 2025"
+CA_place: "Pune"
+Application_Place: "Mumbai"
+Designation: "Chartered Engineer"
+Designation_Address: "Off. No.11, 4th floor, 314 Narayan Peth, Gangadhar\n Opp. Prabhat Printing Press, Pune 411030"
+Engineer_Name: "Avinash Pawar"
+Branch: "The Institution of Engineers (I), Gokhle Road, Kolkata"
+NameAdd: "AM-093032-9 dated 30.08.2005"
