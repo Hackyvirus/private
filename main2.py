@@ -222,17 +222,22 @@ def create_export_statement_main(
     month: str,
     output_base: Path = Path("./data/outputs")
 ) -> pd.DataFrame:
-
     if sb_df.empty:
-        print(f"⚠️ No SB data for {month}, skipping Export Statement.")
+        print(f"No SB data for {month}, skipping Export Statement.")
         return pd.DataFrame()
 
-    print(f"📋 Creating Export Statement for {month}...")
+    print(f"Creating Export Statement for {month}...")
 
+    output_base = Path(output_base) 
     month_output_path = output_base / month
     month_output_path.mkdir(parents=True, exist_ok=True)
-    export_statement_path = month_output_path / "export-statement Main.xlsx"
 
+    # if attempt == 'first':
+    #     export_statement_path = month_output_path / "export-statement.xlsx"
+    # elif attempt == "second":
+    export_statement_path = month_output_path / "export-statement-Main.xlsx"
+
+    
     export_df = pd.DataFrame({
         "SR": range(1, len(sb_df) + 1),
         "INVOICE NO": sb_df.get("Invoice Number"),
@@ -428,33 +433,32 @@ def create_bom_working(export_df: pd.DataFrame, bom_file: str, bom_sheet: str, c
     print(f"✅ BOM Working saved: {len(bom_working_df)} rows")
     return bom_working_df, export_df
 
+# def map_to_dbk_format(row, sr_no):
 
-def map_to_dbk_format(row, sr_no):
-
-    return {
-        "SR. NO.": sr_no,
-        "DESCRIPTION": row.get("DESCRIPTION", ""),
-        "TECH. CHAR.": row.get("TECH. CHAR.", ""),
-        "S.NO. IN DBK I STATEMENT": row.get("S.NO. IN DBK I STATEMENT", ""),
-        "B/E. NO. & DT. UNDER WHICH IMPORTED": row.get("B/E. NO. & DT. UNDER WHICH IMPORTED", ""),
-        "B/E DATE": row.get("B/E DATE", ""),
-        "NAME OF CUSTOMS HOUSE": row.get("NAME OF CUSTOMS HOUSE ", ""),
-        "UNIT": row.get("UNIT", ""),
-        "QTY. IMPORTED ORIGINALY": row.get("QTY. IMPORTED ORIGINALY", 0),
-        "ASSES-SABLE-VALUE(RS.)": row.get("ASSES-SABLE-VALUE(RS.)", 0),
-        "HEADING  NO. IN CUSTOMS TARIFF ACT1975": row.get("HEADING  NO. IN CUSTOMS TARIFF ACT1975", ""),
-        "RATE OF DUTY (%)": row.get("RATE OF DUTY (%)", ""),
-        "COUNTRY  FROM WHERE  IMPORTED  & NAMEOF SUPPLIER":
-            row.get("COUNTRY  FROM WHERE  IMPORTED  & NAMEOF SUPPLIER", ""),
-        "IS ASSESSMENT FINAL": row.get("IS ASSESSMENT FINAL", ""),
-        "BCD": row.get("BCD", 0),
-        "SWS 10%": row.get("SWS 10%", 0),
-        "TOTAL DUTY OF  CUSTOMS": row.get("TOTAL DUTY OF  CUSTOMS", 0),
-        "NAME & FULL ADD. OF SUPLR IN CASE FOREIGN MATRL/CMPNT OBTND LOCALY":
-            row.get("NAME & FULL ADD. OF SUPLR IN CASE FOREIGN MATRL/CMPNT OBTND LOCALY", ""),
-        "Stock available": row.get("USED_QTY", 0),
-        "Remark": ""
-    }
+#     return {
+#         "SR. NO.": sr_no,
+#         "DESCRIPTION": row.get("DESCRIPTION", ""),
+#         "TECH. CHAR.": row.get("TECH. CHAR.", ""),
+#         "S.NO. IN DBK I STATEMENT": row.get("S.NO. IN DBK I STATEMENT", ""),
+#         "B/E. NO. & DT. UNDER WHICH IMPORTED": row.get("B/E. NO. & DT. UNDER WHICH IMPORTED", ""),
+#         "B/E DATE": row.get("B/E DATE", ""),
+#         "NAME OF CUSTOMS HOUSE": row.get("NAME OF CUSTOMS HOUSE ", ""),
+#         "UNIT": row.get("UNIT", ""),
+#         "QTY. IMPORTED ORIGINALY": row.get("QTY. IMPORTED ORIGINALY", 0),
+#         "ASSES-SABLE-VALUE(RS.)": row.get("ASSES-SABLE-VALUE(RS.)", 0),
+#         "HEADING  NO. IN CUSTOMS TARIFF ACT1975": row.get("HEADING  NO. IN CUSTOMS TARIFF ACT1975", ""),
+#         "RATE OF DUTY (%)": row.get("RATE OF DUTY (%)", ""),
+#         "COUNTRY  FROM WHERE  IMPORTED  & NAMEOF SUPPLIER":
+#             row.get("COUNTRY  FROM WHERE  IMPORTED  & NAMEOF SUPPLIER", ""),
+#         "IS ASSESSMENT FINAL": row.get("IS ASSESSMENT FINAL", ""),
+#         "BCD": row.get("BCD", 0),
+#         "SWS 10%": row.get("SWS 10%", 0),
+#         "TOTAL DUTY OF  CUSTOMS": row.get("TOTAL DUTY OF  CUSTOMS", 0),
+#         "NAME & FULL ADD. OF SUPLR IN CASE FOREIGN MATRL/CMPNT OBTND LOCALY":
+#             row.get("NAME & FULL ADD. OF SUPLR IN CASE FOREIGN MATRL/CMPNT OBTND LOCALY", ""),
+#         "Stock available": row.get("USED_QTY", 0),
+#         "Remark": ""
+#     }
 
 
 def create_dbk_statements_90days(boe_cs_df, consumption_df, DATE, config):
@@ -2783,7 +2787,7 @@ def main():
         output_datasets["SB wise Annexure"] = annexure_sb
         output_datasets["Value Addition Sheet"] = value_addition
         output_datasets["tf"] = tf
-        mainFunction(new_shiping_bill)
+        # mainFunction(new_shiping_bill)
         
         print(f"\nOutput datasets summary for {month}:")
         for sheet_name, df in output_datasets.items():

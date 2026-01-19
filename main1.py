@@ -106,6 +106,7 @@ def process_sb_data(sb_df: pd.DataFrame, current_esr_df: pd.DataFrame, pre_esr_d
     "Filename": "Filename",
     "SB No": "SB No",
     "SB Date": "SB Date",
+    'Export Part no':'Export Part no.',
     "Port Code": "Port Code",
     "INVOICE Dt.(REF)": "Invoice Date",
     "ASSESS": "Assess",
@@ -195,7 +196,7 @@ def process_sb_data(sb_df: pd.DataFrame, current_esr_df: pd.DataFrame, pre_esr_d
     # if 'Unique' not in sb_df.columns:
     #     sb_df['Unique'] = ''
     # if 'Export Item No.' not in sb_df.columns:
-    sb_df['Export Item No.'] = ''
+    # sb_df['Export Item No.'] = ''
     
     # invoice_col = find_column(sb_df, ['Invoice Number'])
     # item_col = find_column(sb_df, ['Item SNO'])
@@ -306,7 +307,7 @@ def create_export_statement(sb_df: pd.DataFrame, config: dict, month: str, outpu
     export_df["SB Date"] = pd.to_datetime(sb_df.get("SB Date"), errors="coerce").dt.strftime("%d/%m/%Y")
     export_df["LEO  Date"] = pd.to_datetime(sb_df.get("LEO DATE"), errors="coerce").dt.strftime("%d/%m/%Y")
     export_df["PORT OF EXPORT"] = sb_df.get("Port Code")
-    export_df["Part Number of Export Product"] = sb_df.get("Export Item No.")
+    export_df["Part Number of Export Product"] = sb_df.get("Export Part no.")
     export_df["DESCRIPTION  OF  THE EXPORT  PRODUCT AS  PER  SHIPPING  BILL"] = sb_df.get("Description")
     export_df["QTY(Nos)"] = sb_df.get("QTY")
     export_df["FOB VALUE as per SB (Rs)"] = sb_df.get("DBK_Value")
