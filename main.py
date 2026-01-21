@@ -25,6 +25,7 @@ MEDIUM = Side(style="medium")
 THIN_BORDER = Border(THIN, THIN, THIN, THIN)
 BOLD_BORDER = Border(MEDIUM, MEDIUM, MEDIUM, MEDIUM)
 
+
 # Helper Functions
 def load_config(config_path: str = "config.yaml") -> dict:
     with open(config_path, "r") as f:
@@ -152,207 +153,20 @@ def create_dbk3a_sheet(company_name, company_address, brand_rate, plant_code, mo
     
     return df
 
-def format_dbk3_sheets(file_path: Path, sheet_name: str, df: pd.DataFrame):
-    try:
-        wb = load_workbook(file_path)
-        if sheet_name not in wb.sheetnames:
-            print(f"Sheet '{sheet_name}' not found")
-            wb.close()
-            return
+def format_dbk3_sheets_ws(ws, df):
 
-        ws = wb[sheet_name]
+    ws.delete_rows(1, ws.max_row)
 
-        company_name = df.attrs.get('company_name', '')
-        company_address = df.attrs.get('company_address', '')
-        title = df.attrs.get('title', '')
-        description = df.attrs.get('description', '')
-        commencement = df.attrs.get('commencement', '')
-        place_left = df.attrs.get('place_left', 'Pune')
-        place_right = df.attrs.get('place_right', 'Bengaluru')
-        current_date = df.attrs.get('current_date', '')
+    ws["A1"] = df.attrs.get("company_name","")
+    ws["A2"] = df.attrs.get("company_address","")
+    ws["A4"] = df.attrs.get("title","")
 
-        thin_border = Border(
-            left=Side(style='thin'),
-            right=Side(style='thin'),
-            top=Side(style='thin'),
-            bottom=Side(style='thin')
-        )
-        bold_font = Font(bold=True, size=10)
-        title_font = Font(bold=True, size=11)
-        center_align = Alignment(horizontal='center', vertical='center', wrap_text=True)
-        left_align = Alignment(horizontal='left', vertical='center', wrap_text=True)
-        right_align = Alignment(horizontal='right', vertical='center', wrap_text=True)
-        light_gray_fill = PatternFill(start_color="F2F2F2", end_color="F2F2F2", fill_type="solid")
+    for col, name in enumerate(df.columns, 1):
+        ws.cell(row=8, column=col, value=name)
 
-        ws.delete_rows(1, ws.max_row)
-
-        ws.merge_cells('A1:T1')
-        ws['A1'] = company_name
-        ws['A1'].font = Font(bold=True, size=12)
-        ws['A1'].alignment = center_align
-        ws['A1'].border = thin_border
-
-        ws.merge_cells('A2:T2')
-        ws['A2'] = company_address
-        ws['A2'].font = Font(size=9)
-        ws['A2'].alignment = center_align
-        ws['A2'].border = thin_border
-
-        ws.row_dimensions[3].height = 5
-
-        ws.merge_cells('A4:T4')
-        ws['A4'] = title
-        ws['A4'].font = title_font
-        ws['A4'].alignment = center_align
-        ws['A4'].border = thin_border
-
-        ws.merge_cells('A5:T5')
-        ws['A5'] = description
-        ws['A5'].font = Font(size=9)
-        ws['A5'].alignment = left_align
-        ws['A5'].border = thin_border
-        ws.row_dimensions[5].height = 30
-
-        if commencement:
-            ws.merge_cells('A6:T6')
-            ws['A6'] = commencement
-            ws['A6'].font = bold_font
-            ws['A6'].alignment = left_align
-            ws['A6'].border = thin_border
-            header_start = 8
-        else:
-            header_start = 7
-
-        ws.row_dimensions[header_start - 1].height = 10
-        header_row = header_start
-
-        for col_idx, col_name in enumerate(df.columns, start=1):
-            cell = ws.cell(row=header_row, column=col_idx)
-            cell.value = col_name
-            cell.font = Font(bold=True, size=8)
-            cell.alignment = center_align
-            cell.border = thin_border
-            cell.fill = light_gray_fill
-            ws.column_dimensions[get_column_letter(col_idx)].width = 12
-
-        for col_idx, value in enumerate(df.iloc[0], start=1):
-            cell = ws.cell(row=header_row + 1, column=col_idx)
-            cell.value = value
-            cell.font = bold_font
-            cell.alignment = center_align
-            cell.border = thin_border
-
-        empty_before = header_row + 2
-        for col_idx in range(1, len(df.columns) + 1):
-            ws.cell(row=empty_before, column=col_idx).border = thin_border
-
-        nil_row = header_row + 3
-        for col_idx, value in enumerate(df.iloc[1], start=1):
-            cell = ws.cell(row=nil_row, column=col_idx)
-            cell.value = value
-            cell.alignment = center_align
-            cell.border = thin_border
-
-        empty_after = nil_row + 1
-        for col_idx in range(1, len(df.columns) + 1):
-            ws.cell(row=empty_after, column=col_idx).border = thin_border
-
-        cert_row = empty_after + 3
-        ws.merge_cells(f'A{cert_row}:T{cert_row}')
-        ws[f'A{cert_row}'] = "C  E  R  T  I  F  I  C  A  T  E"
-        ws[f'A{cert_row}'].font = Font(bold=True, size=11)
-        ws[f'A{cert_row}'].alignment = center_align
-
-        cert_text = (
-            "Certified that the particulars mentioned in this statement are correct to the best of my "
-            "knowledge and belief and no claims for refund of duty in respect of any of the above "
-            "mentioned materials/components procured against Gate Passes/subsidiary gate passes has "
-            "been or will be lodged with the Central Excise Authorities."
-        )
-        ws.merge_cells(f'A{cert_row + 2}:T{cert_row + 2}')
-        ws[f'A{cert_row + 2}'] = cert_text
-        ws[f'A{cert_row + 2}'].font = Font(size=9)
-        ws[f'A{cert_row + 2}'].alignment = Alignment(horizontal='left', vertical='top', wrap_text=True)
-        ws.row_dimensions[cert_row + 2].height = 40
-
-        sig_row = cert_row + 5
-        ws.merge_cells(f'A{sig_row}:I{sig_row}')
-        ws[f'A{sig_row}'] = "Signature and stamp of independent Chartered Accountant."
-        ws[f'A{sig_row}'].font = bold_font
-        ws[f'A{sig_row}'].alignment = left_align
-
-        ws.merge_cells(f'K{sig_row}:T{sig_row}')
-        ws[f'K{sig_row}'] = company_name
-        ws[f'K{sig_row}'].font = bold_font
-        ws[f'K{sig_row}'].alignment = Alignment(horizontal='right', vertical='center')
-
-        ws.merge_cells(f'K{sig_row + 1}:T{sig_row + 1}')
-        ws[f'K{sig_row + 1}'] = "Authorised Signatory"
-        ws[f'K{cert_row}'].font = Font(bold=True, size=11)
-        ws[f'K{sig_row + 1}'].alignment = center_align
-
-        ws[f'A{sig_row + 3}'] = "Place"
-        ws[f'A{sig_row + 3}'].font = bold_font
-        ws[f'B{sig_row + 3}'] = place_left
-        ws[f'K{sig_row + 3}'] = "Place"
-        ws[f'K{sig_row + 3}'].font = bold_font
-        ws[f'L{sig_row + 3}'] = place_right
-
-        ws[f'A{sig_row + 4}'] = "Date"
-        ws[f'A{sig_row + 4}'].font = bold_font
-        ws[f'B{sig_row + 4}'] = current_date
-        ws[f'K{sig_row + 4}'] = "Date"
-        ws[f'K{sig_row + 4}'].font = bold_font
-        ws[f'L{sig_row + 4}'] = current_date
-
-        last_row = sig_row + 4
-        for row in ws.iter_rows(min_row=1, max_row=last_row, min_col=1, max_col=20):
-            for cell in row:
-                cell.border = thin_border
-
-        for col in range(1, 21):
-            top_cell = ws.cell(row=1, column=col)
-            bottom_cell = ws.cell(row=last_row, column=col)
-            top_cell.border = Border(
-                top=Side(style='medium'),
-                left=top_cell.border.left,
-                right=top_cell.border.right,
-                bottom=top_cell.border.bottom
-            )
-            bottom_cell.border = Border(
-                bottom=Side(style='medium'),
-                left=bottom_cell.border.left,
-                right=bottom_cell.border.right,
-                top=bottom_cell.border.top
-            )
-
-        for row in range(1, last_row + 1):
-            left_cell = ws.cell(row=row, column=1)
-            right_cell = ws.cell(row=row, column=20)
-            left_cell.border = Border(
-                left=Side(style='medium'),
-                top=left_cell.border.top,
-                right=left_cell.border.right,
-                bottom=left_cell.border.bottom
-            )
-            right_cell.border = Border(
-                right=Side(style='medium'),
-                top=right_cell.border.top,
-                left=right_cell.border.left,
-                bottom=right_cell.border.bottom
-            )
-
-        ws.print_area = f'A1:T{last_row}'
-        ws.page_setup.orientation = ws.ORIENTATION_LANDSCAPE
-        ws.page_setup.paperSize = ws.PAPERSIZE_A4
-        ws.page_setup.fitToPage = True
-
-        wb.save(file_path)
-        wb.close()
-        print(f"Formatted {sheet_name} successfully!")
-
-    except Exception as e:
-        print(f"Error formatting {sheet_name}: {e}")
+    for r, row in enumerate(df.itertuples(index=False), 9):
+        for c, val in enumerate(row, 1):
+            ws.cell(row=r, column=c, value=val)
 
 def build_export_to_dbki_map(dbk1_df: pd.DataFrame) -> dict:
 
@@ -393,14 +207,10 @@ def save_all_outputs(datasets: dict, month: str, config: dict):
     output_dir = Path("./data/outputs") / month
     output_dir.mkdir(parents=True, exist_ok=True)
 
-    print(f"Saving outputs for {month}...")
-
-    main_file = output_dir / "DBK Working Sheet.xlsx"
-    backworking_file = output_dir / "Backworking Sheets.xlsx"
-
+    print(f"Saving outputs for {month}, first output")
     app_no = config.get("Aplication_no", "")
-
     sheet_configs = {
+        # ---------------- MAIN FILE ----------------
         "Export Statement": {
             "file": "main",
             "title": f"EXPORT STATEMENT - BRAND RATE - {app_no}",
@@ -457,6 +267,7 @@ def save_all_outputs(datasets: dict, month: str, config: dict):
             "custom_format": False
         },
 
+        # ---------------- BACKWORKING FILE ----------------
         "BOM": {
             "file": "back",
             "title": "Bill of Materials Working",
@@ -494,146 +305,164 @@ def save_all_outputs(datasets: dict, month: str, config: dict):
         }
     }
 
+    main_file = output_dir / "DBK Working Sheet.xlsx"
+    backworking_file = output_dir / "Backworking Sheets.xlsx"
+
+    main_written = False
+    back_written = False
+
     with pd.ExcelWriter(main_file, engine="openpyxl") as main_writer, \
-         pd.ExcelWriter(backworking_file, engine="openpyxl") as back_writer:
+        pd.ExcelWriter(backworking_file, engine="openpyxl") as back_writer:
 
         for sheet_name, df in datasets.items():
             if df.empty:
                 continue
 
-            sheet_config = sheet_configs.get(sheet_name, {
-                "file": "back",
-                "title": sheet_name,
-                "custom_format": False
-            })
+            cfg = sheet_configs.get(sheet_name, {"file": "back", "title": sheet_name, "custom_format": False})
+            writer = main_writer if cfg["file"] == "main" else back_writer
 
-            safe_sheet_name = sheet_name[:31]
-            writer = main_writer if sheet_config["file"] == "main" else back_writer
-
-            if sheet_config["custom_format"]:
-                df.to_excel(writer, sheet_name=safe_sheet_name, index=False, header=False)
+            if cfg["custom_format"]:
+                df.to_excel(writer, sheet_name=sheet_name[:31], index=False, header=False)
             else:
-                df.to_excel(writer, sheet_name=safe_sheet_name, index=False, startrow=8)
+                df.to_excel(writer, sheet_name=sheet_name[:31], index=False, startrow=8)
 
+            if cfg["file"] == "main":
+                main_written = True
+            else:
+                back_written = True
+
+        # Ensure at least one sheet exists
+        if not main_written:
+            pd.DataFrame({"No Data": ["No sheets available"]}).to_excel(main_writer, sheet_name="Empty")
+
+        if not back_written:
+            pd.DataFrame({"No Data": ["No sheets available"]}).to_excel(back_writer, sheet_name="Empty")
+
+    
+    # ---- LOAD WORKBOOKS ONCE ----
+    main_wb = load_workbook(main_file)
+    back_wb = load_workbook(backworking_file)
+
+    # ---- FORMAT MAIN ----
     for sheet_name, df in datasets.items():
         if df.empty:
             continue
 
-        sheet_config = sheet_configs.get(sheet_name)
-        if not sheet_config or sheet_config["file"] != "main":
+        cfg = sheet_configs.get(sheet_name)
+        if not cfg or cfg["file"] != "main":
             continue
 
-        safe_sheet_name = sheet_name[:31]
+        ws = main_wb[sheet_name[:31]]
 
-        if sheet_config["custom_format"]:
-            format_dbk3_sheets(main_file, safe_sheet_name, df)
+        if cfg["custom_format"]:
+            format_dbk3_sheets_ws(ws, df)
         else:
-            add_sheet_header(main_file, safe_sheet_name, sheet_config["title"], config)
-            style_table_body(main_file, safe_sheet_name, start_row=8)
-            add_sheet_footer(main_file, safe_sheet_name, config)
+            add_sheet_header_ws(ws, cfg["title"], config)
+            style_table_body_ws(ws, start_row=8)
+            add_sheet_footer_ws(ws, config)
 
+    # ---- FORMAT BACK ----
     for sheet_name, df in datasets.items():
         if df.empty:
             continue
 
-        sheet_config = sheet_configs.get(sheet_name)
-        if not sheet_config or sheet_config["file"] != "back":
+        cfg = sheet_configs.get(sheet_name)
+        if not cfg or cfg["file"] != "back":
             continue
 
-        safe_sheet_name = sheet_name[:31]
+        ws = back_wb[sheet_name[:31]]
+        add_sheet_header_ws(ws, cfg["title"], config)
+        style_table_body_ws(ws, start_row=9)
+        add_sheet_footer_ws(ws, config)
 
-        add_sheet_header(backworking_file, safe_sheet_name, sheet_config["title"], config)
-        style_table_body(backworking_file, safe_sheet_name, start_row=9)
-        add_sheet_footer(backworking_file, safe_sheet_name, config)
+    # ---- SAVE ONCE ----
+    main_wb.save(main_file)
+    back_wb.save(backworking_file)
 
     print(f"Saved main report: {main_file}")
     print(f"Saved backworking file: {backworking_file}")
 
+def save_all_outputs2(datasets: dict, month: str, config: dict):
 
+    output_dir = Path("./data/outputs") / month
+    output_dir.mkdir(parents=True, exist_ok=True)
 
-def add_sheet_header(file_path: Path, sheet_name: str, title: str, config: dict):
-    try:
-        wb = load_workbook(file_path)
+    print(f"Saving outputs for {month}, second output")
 
-        if sheet_name not in wb.sheetnames:
-            wb.close()
-            return
+    main_file = output_dir / "Main DBK Working Sheet.xlsx"
+    backworking_file = output_dir / "Main Backworking Sheets.xlsx"
 
-        ws = wb[sheet_name]
+    main_written = False
+    back_written = False
 
-        max_col = ws.max_column if ws.max_column > 1 else 15
+    with pd.ExcelWriter(main_file, engine="openpyxl") as main_writer, \
+        pd.ExcelWriter(backworking_file, engine="openpyxl") as back_writer:
 
-        title_fill = PatternFill("solid", fgColor="D9E1F2")     
-        subtitle_fill = PatternFill("solid", fgColor="E9EFF7") 
-        bold_side = Side(style="medium")
-        bold_border = Border(bold_side, bold_side, bold_side, bold_side)
+        for sheet_name, df in datasets.items():
+            if df.empty:
+                continue
 
-        ranges = {
-            "A1": f"A1:{get_column_letter(max_col)}1",
-            "A2": f"A2:{get_column_letter(max_col)}2",
-            "A4": f"A4:{get_column_letter(max_col)}4"
-        }
+            cfg = sheet_configs.get(sheet_name, {"file": "back", "title": sheet_name, "custom_format": False})
+            writer = main_writer if cfg["file"] == "main" else back_writer
 
-        for r in ranges.values():
-            ws.merge_cells(r)
+            if cfg["custom_format"]:
+                df.to_excel(writer, sheet_name=sheet_name[:31], index=False, header=False)
+            else:
+                df.to_excel(writer, sheet_name=sheet_name[:31], index=False, startrow=8)
 
-        ws["A1"] = config.get("company", "Company Name")
-        ws["A2"] = config.get("office_address", "Office Address")
-        ws["A4"] = title
+            if cfg["file"] == "main":
+                main_written = True
+            else:
+                back_written = True
 
-        ws["A1"].font = Font(size=14, bold=True)
-        ws["A2"].font = Font(size=10)
-        ws["A4"].font = Font(size=11, bold=True)
+        # Ensure at least one sheet exists
+        if not main_written:
+            pd.DataFrame({"No Data": ["No sheets available"]}).to_excel(main_writer, sheet_name="Empty")
 
-        for cell in ["A1", "A2"]:
-            ws[cell].alignment = Alignment(horizontal="left", vertical="center")
+        if not back_written:
+            pd.DataFrame({"No Data": ["No sheets available"]}).to_excel(back_writer, sheet_name="Empty")
 
-        ws["A4"].alignment = Alignment(horizontal="center", vertical="center")
+    main_wb = load_workbook(main_file)
+    back_wb = load_workbook(backworking_file)
 
-        for row, fill in [(1, title_fill), (2, subtitle_fill), (4, subtitle_fill)]:
-            for col in range(1, max_col + 1):
-                c = ws.cell(row=row, column=col)
-                c.border = bold_border
+    for sheet_name, df in datasets.items():
+        if df.empty:
+            continue
+        cfg = sheet_configs.get(sheet_name)
+        if not cfg:
+            continue
 
-        ws.row_dimensions[1].height = 30
-        ws.row_dimensions[2].height = 22
-        ws.row_dimensions[4].height = 22
+        if cfg["file"] == "main":
+            ws = main_wb[sheet_name[:31]]
+        else:
+            ws = back_wb[sheet_name[:31]]
 
-        if sheet_name == 'DBK-2':
-            ws["A6"] = 'Direct imports of materials/components made by the manufacturer and foreign materials obtained locally by the manufacturer during the period commencing three months prior to the date of'
-            ws["A7"] = 'shipment/first shipment upto/the date of application,for manufacture of products:- Safety Air Bags, Seat Belts & Steering Wheels'
-            ws["A6"].font = Font(size=10,bold=True)
-            ws["A7"].font = Font(size=10)
-            for cell in ["A6", "A7"]:
-                ws[cell].alignment = Alignment(horizontal="left", vertical="center")
-            
-            for row, fill in [(1, title_fill), (2, subtitle_fill), (4, subtitle_fill)]:
-                for col in range(1, max_col + 1):
-                    c = ws.cell(row=row, column=col)
-                    c.border = bold_border
+        if cfg["custom_format"]:
+            format_dbk3_sheets_ws(ws, df)
+        else:
+            add_sheet_header_ws(ws, cfg["title"], config)
+            style_table_body_ws(ws, start_row=9)
+            add_sheet_footer_ws(ws, config)
 
-        if sheet_name == 'DBK-2A':
-            ws["A6"] = 'Details of procurements relating to stock of imported materials as on commencement ‘date (*the date three months'
-            ws["A7"] = 'prior to the date of shipment/first shipment) based on FIFO principle, required for the manufacture of products :- Safety Air Bags, Seat Belts & Steering Wheels'
-            ws["A6"].font = Font(size=10,bold=True)
-            ws["A7"].font = Font(size=10)
-            for cell in ["A6", "A7"]:
-                ws[cell].alignment = Alignment(horizontal="left", vertical="center")
-            
-            for row, fill in [(1, title_fill), (2, subtitle_fill), (4, subtitle_fill)]:
-                for col in range(1, max_col + 1):
-                    c = ws.cell(row=row, column=col)
-                    c.border = bold_border
+    main_wb.save(main_file)
+    back_wb.save(backworking_file)
 
+def add_sheet_header_ws(ws, title, config):
 
-        wb.save(file_path)
-        wb.close()
+    max_col = ws.max_column
 
-    except Exception as e:
-        print(f"Error formatting sheet '{sheet_name}': {e}")
+    ws.merge_cells(start_row=1, start_column=1, end_row=1, end_column=max_col)
+    ws.merge_cells(start_row=2, start_column=1, end_row=2, end_column=max_col)
+    ws.merge_cells(start_row=4, start_column=1, end_row=4, end_column=max_col)
+
+    ws["A1"] = config.get("company", "")
+    ws["A2"] = config.get("office_address", "")
+    ws["A4"] = title
+
+    ws["A1"].font = Font(size=14, bold=True)
+    ws["A4"].font = Font(size=11, bold=True)
 
 def set_border(cell, top=None, bottom=None, left=None, right=None):
-
     cell.border = Border(
         top=top or cell.border.top,
         bottom=bottom or cell.border.bottom,
@@ -641,9 +470,7 @@ def set_border(cell, top=None, bottom=None, left=None, right=None):
         right=right or cell.border.right
     )
 
-def style_table_body(file_path, sheet_name, start_row=9):
-    wb = load_workbook(file_path)
-    ws = wb[sheet_name]
+def style_table_body_ws(ws, start_row=9):
 
     last_row = ws.max_row
     last_col = ws.max_column
@@ -651,16 +478,8 @@ def style_table_body(file_path, sheet_name, start_row=9):
     header_font = Font(size=10, bold=True)
     body_font = Font(size=10)
 
-    header_fill = PatternFill(
-        fill_type="solid",
-        start_color="D9E1F2",
-        end_color="D9E1F2"
-    )
-    body_fill = PatternFill(
-        fill_type="solid",
-        start_color="BDD7EE",
-        end_color="BDD7EE"
-    )
+    header_fill = PatternFill("solid", "D9E1F2")
+    body_fill = PatternFill("solid", "BDD7EE")
 
     thin = Side(style="thin")
     medium = Side(style="medium")
@@ -668,291 +487,42 @@ def style_table_body(file_path, sheet_name, start_row=9):
     thin_border = Border(thin, thin, thin, thin)
 
     for col in range(1, last_col + 1):
-        cell = ws.cell(row=start_row, column=col)
-
-        if cell.coordinate in ws.merged_cells:
-            continue
-
-        cell.font = header_font
-        cell.border = thin_border
-        cell.alignment = Alignment(horizontal="center", vertical="center")
+        c = ws.cell(row=start_row, column=col)
+        c.font = header_font
+        c.fill = header_fill
+        c.border = thin_border
+        c.alignment = Alignment(horizontal="center", vertical="center")
 
     for row in range(start_row + 1, last_row + 1):
         for col in range(1, last_col + 1):
-            cell = ws.cell(row=row, column=col)
-
-            if cell.coordinate in ws.merged_cells:
-                continue
-
-            cell.font = body_font
-            cell.border = thin_border
-            cell.alignment = Alignment(horizontal="left", vertical="center")
+            c = ws.cell(row=row, column=col)
+            c.font = body_font
+            c.fill = body_fill
+            c.border = thin_border
+            c.alignment = Alignment(horizontal="left", vertical="center")
 
     for col in range(1, last_col + 1):
-        set_border(ws.cell(row=start_row, column=col), top=medium)
-        set_border(ws.cell(row=last_row, column=col), bottom=medium)
+        set_border(ws.cell(start_row, col), top=medium)
+        set_border(ws.cell(last_row, col), bottom=medium)
 
     for row in range(start_row, last_row + 1):
-        set_border(ws.cell(row=row, column=1), left=medium)
-        set_border(ws.cell(row=row, column=last_col), right=medium)
+        set_border(ws.cell(row, 1), left=medium)
+        set_border(ws.cell(row, last_col), right=medium)
 
-    set_border(ws.cell(start_row, 1), top=medium, left=medium)
-    set_border(ws.cell(start_row, last_col), top=medium, right=medium)
-    set_border(ws.cell(last_row, 1), bottom=medium, left=medium)
-    set_border(ws.cell(last_row, last_col), bottom=medium, right=medium)
+def add_sheet_footer_ws(ws, config):
 
-    wb.save(file_path)
-    wb.close()
-
-def add_sheet_footer(file_path, sheet_name, config):
-    wb = load_workbook(file_path)
-    ws = wb[sheet_name]
-    
-
-    max_col = ws.max_column
     row = ws.max_row + 4
+    max_col = ws.max_column
+    date = config.get("date") or datetime.today().strftime("%d/%m/%Y")
 
-    left_end = min(4, max_col)
-    has_right = max_col > 4
-    right_start = max_col - 3 if has_right else None
-    thick = Side(style="medium")
+    ws.merge_cells(start_row=row, start_column=1, end_row=row, end_column=4)
+    ws.merge_cells(start_row=row, start_column=max_col-3, end_row=row, end_column=max_col)
 
-    date_value = config.get("date") or datetime.today().strftime("%d/%m/%Y")
+    ws.cell(row=row, column=1, value=f"Place: {config.get('Application_Place','')}")
+    ws.cell(row=row+1, column=1, value=f"Date: {date}")
 
-    bold = Font(bold=True)
-    normal = Font(bold=False)
-
-    if sheet_name == "DBK-1":
-
-        note_text = (
-            "@ Give convenient units by which goods are invoiced for export "
-            "(e.g. per tonne, per dozen/Pcs., per Sq. metre etc.). Notes: "
-            "1. The Units of quantity to be furnished in Col. 6 should be given "
-            "in such a manner that it could be related to Statements II and III respectively. "
-            "2. Maintenance stores/materials such as lubricating oil, greases, fuel etc. "
-            "which are employed to run the machinery and plant should be excluded. "
-            "3. The data for packing materials should be for the same unit quantity for which "
-            "data for export product for raw materials and components have been given. "
-            "4. Only these raw materials/components etc. to be indicated for which proof of "
-            "payment of Customs/Central Excise duties is shown in DBK-II/III. "
-            "Details of such inputs need not be given where no benefit of duty paid is claimed "
-            "because of MODVAT or absence of proof of duty. Only a brief mention of such inputs "
-            "being used would be sufficient."
-        )
-
-
-        ws.cell(row=row, column=1, value=note_text)
-        ws.cell(row=row, column=1).alignment = Alignment(wrap_text=True, vertical="top")
-        ws.merge_cells(start_row=row, start_column=1, end_row=row + 4, end_column=max_col)
-
-        for col in range(1, max_col + 1):
-                cell = ws.cell(row=row, column=col)
-                cell.border = Border(
-                    top=thick,
-                    bottom=thick,
-                    left=thick,
-                    right=thick
-                )
-        row += 7
-
-        ws.cell(row=row, column=1, value="CERTIFICATE REQUIRED FOR DBK-I STATEMENT")
-        ws.cell(row=row, column=1).font = bold
-        ws.cell(row=row, column=1).alignment = Alignment(horizontal="center")
-        ws.merge_cells(start_row=row, start_column=1, end_row=row, end_column=max_col)
-        for col in range(1, max_col + 1):
-            cell = ws.cell(row=row, column=col)
-
-            cell.border = Border(
-                top=thick,
-                bottom=thick,
-                left=thick if col == 1 else Side(style=None),
-                right=thick if col == max_col else Side(style=None),
-            )
-        row += 2
-
-        cert1 = (
-            "I. On behalf of the applicant, I hereby certify that the materials as mentioned "
-            "above are actually required and being used for production of export product."
-        )
-
-        ws.cell(row=row, column=1, value=cert1)
-        ws.cell(row=row, column=1).alignment = Alignment(wrap_text=True)
-        ws.merge_cells(start_row=row, start_column=1, end_row=row , end_column=max_col)
-        for col in range(1, max_col + 1):
-            cell = ws.cell(row=row, column=col)
-
-            cell.border = Border(
-                top=thick,
-                bottom=thick,
-                left=thick if col == 1 else Side(style=None),
-                right=thick if col == max_col else Side(style=None),
-            )
-        row += 3
-
-        ws.cell(row=row, column=1, value=f"Place   {config.get('CA_place', '')}")
-        ws.cell(row=row + 1, column=1, value=f"Date    {date_value}")
-        ws.cell(row=row, column=1).font = bold
-        ws.cell(row=row + 1, column=1).font = bold
-
-        if has_right:
-            ws.cell(row=row, column=right_start, value="Signature")
-            ws.cell(row=row + 1, column=right_start,
-                    value="Name & designation of chief executive/production incharge (with seal)")
-            ws.cell(row=row, column=right_start).alignment = Alignment(horizontal="center")
-            ws.cell(row=row + 1, column=right_start).alignment = Alignment(horizontal="center")
-
-        ws.merge_cells(start_row=row, start_column=1, end_row=row, end_column=left_end)
-        ws.merge_cells(start_row=row + 1, start_column=1, end_row=row + 1, end_column=left_end)
-
-        if has_right:
-            ws.merge_cells(start_row=row, start_column=right_start, end_row=row, end_column=max_col)
-            ws.merge_cells(start_row=row + 1, start_column=right_start, end_row=row + 1, end_column=max_col)
-
-        row += 3
-
-        cert2 = (
-            "II. It is certified that (To be given by an independent Chartered Engineer):"
-        )
-
-        ws.cell(row=row, column=1, value=cert2)
-        ws.cell(row=row, column=1).alignment = Alignment(wrap_text=True)
-        ws.merge_cells(start_row=row, start_column=1, end_row=row, end_column=max_col)
-        for col in range(1, max_col + 1):
-            cell = ws.cell(row=row, column=col)
-
-            cell.border = Border(
-                top=thick,
-                bottom=thick,
-                left=thick if col == 1 else Side(style=None),
-                right=thick if col == max_col else Side(style=None),
-            )
-        row += 2
-
-        ws.cell(row=row, column=1, value=f"Place   {config.get('Application_Place', 'Pune')}")
-        ws.cell(row=row + 1, column=1, value=f"Date:    {date_value}")
-        ws.cell(row=row +4 , column=13, value=f"Name :   {config.get("Engineer_Name")}")
-        ws.cell(row=row + 5, column=13, value=f"Designation:  :   {config.get("Designation")}")
-        ws.cell(row=row + 6, column=13, value=f"Address:  :   {config.get("Designation_Address")}")
-        ws.cell(row=row + 7, column=13, value=f"Branch of Engg.in which qualified :   {config.get("Branch")}")
-        ws.cell(row=row + 8, column=13, value=f"Name & Address of the institution under which Chared. Ref No & date of Membership:   {config.get("NameAdd")}")
-
-
-        ws.merge_cells(start_row=row, start_column=1, end_row=row, end_column=left_end)
-        ws.merge_cells(start_row=row + 1, start_column=1, end_row=row + 1, end_column=left_end)
-
-    if sheet_name == 'DBK-2':
-        ws.cell(row=row, column=1, value="CERTIFICATE REQUIRED FOR DBK-I STATEMENT")
-        ws.cell(row=row, column=1).font = bold
-        ws.cell(row=row, column=1).alignment = Alignment(horizontal="center")
-        ws.merge_cells(start_row=row, start_column=1, end_row=row, end_column=max_col)
-        for col in range(1, max_col + 1):
-            cell = ws.cell(row=row, column=col)
-
-            cell.border = Border(
-                top=thick,
-                bottom=thick,
-                left=thick if col == 1 else Side(style=None),
-                right=thick if col == max_col else Side(style=None),
-            )
-
-        row += 2
-
-        cert1 = ("Certified that the particulars mentioned in this statement are correct to the best of my knowledge and belief and no claims for refund of duty in respect of any of the above-mentioned bills of entries (other than whose details are furnished) has been or will be lodged with the Customs Authorities.The various imported inputs as enumerated above in column 12 above  which are imported from our related parties (our group companies. Such Bills of Entry have been provisionally assessed as our SVB renewal applications is pending."
-        )
-
-        ws.cell(row=row, column=1, value=cert1)
-        ws.cell(row=row, column=1).alignment = Alignment(wrap_text=True)
-        ws.merge_cells(start_row=row, start_column=1, end_row=row + 1, end_column=max_col)
-        for col in range(1, max_col + 1):
-            cell = ws.cell(row=row, column=col)
-
-            cell.border = Border(
-                top=thick,
-                bottom=thick,
-                left=thick if col == 1 else Side(style=None),
-                right=thick if col == max_col else Side(style=None),
-            )
-        row += 3
-
-        ws.cell(row=row, column=1, value='Signature & Stamp of independent Charterd Accountant/Chartered Engineer')
-        ws.cell(row=row, column=1).font = bold
-
-        row += 4
-
-        ws.cell(row=row, column=1,value=f'Place: {config.get('CA_place')}')
-        ws.cell(row=row+1, column=1,value=f'Date: {date_value}')
-        ws.cell(row=row, column=1).font = bold
-
-    if sheet_name == 'DBK-2A':
-        ws.cell(row=row, column=1, value="CERTIFICATE REQUIRED FOR DBK-I STATEMENT")
-        ws.cell(row=row, column=1).font = bold
-        ws.cell(row=row, column=1).alignment = Alignment(horizontal="center")
-        ws.merge_cells(start_row=row, start_column=1, end_row=row, end_column=max_col)
-        for col in range(1, max_col + 1):
-            cell = ws.cell(row=row, column=col)
-
-            cell.border = Border(
-                top=thick,
-                bottom=thick,
-                left=thick if col == 1 else Side(style=None),
-                right=thick if col == max_col else Side(style=None),
-            )
-
-        row += 2
-
-        cert1 = ("Certified that the particulars mentioned in this statement are correct to the best of my knowledge and belief and no claims for refund of duty in respect of any of the above-mentioned bills of entries (other than whose details are furnished) has been or will be lodged with the Customs Authorities.The various imported inputs as enumerated above in column 12 above  which are imported from our related parties (our group companies. Such Bills of Entry have been provisionally assessed as our SVB renewal applications is pending."
-        )
-
-        ws.cell(row=row, column=1, value=cert1)
-        ws.cell(row=row, column=1).alignment = Alignment(wrap_text=True)
-        ws.merge_cells(start_row=row, start_column=1, end_row=row + 1, end_column=max_col)
-        for col in range(1, max_col + 1):
-            cell = ws.cell(row=row, column=col)
-
-            cell.border = Border(
-                top=thick,
-                bottom=thick,
-                left=thick if col == 1 else Side(style=None),
-                right=thick if col == max_col else Side(style=None),
-            )
-        row += 3
-
-        ws.cell(row=row, column=1, value='Signature & Stamp of independent Charterd Accountant/Chartered Engineer')
-        ws.cell(row=row, column=1).font = bold
-
-        ws.cell(row=row, column=14,value=f'{config.get('company')}')
-        ws.cell(row=row,column=14).font =  bold
-
-        row += 4
-
-        ws.cell(row=row, column=1,value=f'Place: {config.get('CA_place')}')
-        ws.cell(row=row+1, column=1,value=f'Date: {date_value}')
-        ws.cell(row=row, column=1).font = bold
-        ws.cell(row=row, column=14, value='Authorised Signatory')
-        ws.cell(row=row, column=14).font = bold
-
-    else:
-        ws.cell(row=row, column=1, value=f"Place   {config.get('Application_Place', '')}")
-        ws.cell(row=row + 1, column=1, value=f"Date    {date_value}")
-
-        ws.cell(row=row, column=1).font = bold
-        ws.cell(row=row + 1, column=1).font = bold
-
-        if has_right:
-            ws.cell(row=row, column=right_start, value=config.get("company", ""))
-            ws.cell(row=row + 1, column=right_start, value="Authorised Signatory")
-            ws.cell(row=row, column=right_start).alignment = Alignment(horizontal="center")
-            ws.cell(row=row + 1, column=right_start).alignment = Alignment(horizontal="center")
-
-        ws.merge_cells(start_row=row, start_column=1, end_row=row, end_column=left_end)
-        ws.merge_cells(start_row=row + 1, start_column=1, end_row=row + 1, end_column=left_end)
-
-        if has_right:
-            ws.merge_cells(start_row=row, start_column=right_start, end_row=row, end_column=max_col)
-            ws.merge_cells(start_row=row + 1, start_column=right_start, end_row=row + 1, end_column=max_col)
-
-    wb.save(file_path)
-    wb.close()
+    ws.cell(row=row, column=max_col-3, value=config.get("company",""))
+    ws.cell(row=row+1, column=max_col-3, value="Authorised Signatory")
 
 # Main Functions
 def process_sb_data(sb_df: pd.DataFrame, current_esr_df: pd.DataFrame, pre_esr_df: pd.DataFrame, config: dict, month: str,version: int=1) -> pd.DataFrame:
@@ -1574,7 +1144,6 @@ def create_dbk3_statements(config: dict, month: str) -> tuple:
     
     try:
         month_str = month.strip()
-        print("month str", month_str)
         for fmt in ["%B %Y", "%B-%Y", "%b %Y", "%b-%Y", "%B", "%b"]:
             try:
                 parsed_month = datetime.strptime(month_str, fmt)
@@ -1582,7 +1151,6 @@ def create_dbk3_statements(config: dict, month: str) -> tuple:
                 if fmt in ["%B", "%b"]:
                     parsed_month = parsed_month.replace(year=datetime.now().year)
                 month_display = parsed_month.strftime("%b %Y").upper()
-                print("month_display",month_display)
                 break
             except:
                 continue
@@ -2082,6 +1650,258 @@ def create_annexures(export_df: pd.DataFrame, calc_df: pd.DataFrame) -> tuple:
     return DRAWBACK_CLAIM_INVOICE_DF, annexure_sb, value_addition_sb,br_and_drawback_df_pivot
 
 
+def mainFunction(sb: pd.DataFrame):
+
+    print("=" * 50)
+
+    config = load_config("config.yaml")
+
+    datasets = read_input_files(Path("./data/inputs"), config)
+    months = config.get("months", [])
+
+    for i, month in enumerate(months):
+        print(f"\n📅 Processing {month}")
+        print("-" * 30)
+
+        month_data = datasets.get(month, {})
+        output_datasets = {}
+
+        sb_df = sb.copy()
+        current_esr_df = month_data.get("export_sales", pd.DataFrame())
+        boe_df = month_data.get("boe", pd.DataFrame())
+        boe_cs_df = month_data.get("boe_cs", pd.DataFrame())
+
+        
+
+        previous_month = months[i + 1] if i + 1 < len(months) else None
+        previous_month_data = datasets.get(previous_month, {}) if previous_month else {}
+        previous_esr_df = previous_month_data.get("export_sales", pd.DataFrame())
+
+        if sb_df.empty:
+            continue
+
+        processed_sb = process_sb_data(sb_df)
+        FIRST_LEO_DATE = processed_sb['LEO DATE'].min()
+
+        month_output = Path("./data/outputs") / month
+        month_output.mkdir(parents=True, exist_ok=True)
+
+        processed_sb.to_excel(
+            month_output / "Data for DBK Main.xlsx",
+            sheet_name="Data For DBK",
+            index=False
+        )
+        export_statement = create_export_statement_main(processed_sb, config, month)
+        output_datasets["Export Statement"] = export_statement
+
+        bom_file_path = f"./data/inputs/{month}/BOMWORKING.xlsx"
+
+        bom_working_df, _ = create_bom_working(
+            export_statement,
+            bom_file=bom_file_path,
+            bom_sheet="BOM",
+            config=config,
+            month=month
+        )
+
+        output_datasets["BOM"] = bom_working_df
+        output_datasets["DBK-1"] = bom_working_df
+
+        if (
+            not bom_working_df.empty
+            and "part no" in bom_working_df.columns
+            and "Export quantity" in bom_working_df.columns
+        ):
+            dbk_items = bom_working_df[
+                ~bom_working_df['Sr No'].astype(str).str.contains(
+                    'Export Product', na=False
+                )
+            ]
+
+            consumption_df = (
+                dbk_items.groupby(
+                    ["part no", "Name of the material /component"],
+                    as_index=False
+                )["Export quantity"]
+                .sum()
+                .rename(columns={"Export quantity": "Total Export quantity"})
+            )
+
+            consumption_df_dbk = (
+                dbk_items.groupby(
+                    ["Sr No", "part no", "Name of the material /component"],
+                    as_index=False
+                )["Export quantity"]
+                .sum()
+                .rename(columns={"Export quantity": "Total Export quantity"})
+            )
+
+            output_datasets["Consumption Pivot"] = consumption_df
+            output_datasets["Consumption Pivot DBK"] = consumption_df_dbk
+
+        else:
+            consumption_df = pd.DataFrame(
+                columns=["part no",
+                         "Name of the material /component",
+                         "Total Export quantity"]
+            )
+
+            consumption_df_dbk = pd.DataFrame(
+                columns=["Sr No",
+                         "part no",
+                         "Name of the material /component",
+                         "Total Export quantity"]
+            )
+
+            output_datasets["Consumption Pivot"] = consumption_df
+            output_datasets["Consumption Pivot DBK"] = consumption_df_dbk
+
+        dbk2, dbk2a = create_dbk_statements_90days(
+            boe_cs_df=boe_cs_df,
+            consumption_df=consumption_df,
+            DATE=FIRST_LEO_DATE,
+            config=config
+        )
+        output_datasets["DBK-2"] = dbk2
+        output_datasets["DBK-2A"] = dbk2a
+
+        dbk3, dbk3a = create_dbk3_statements(config=config, month=month)
+        output_datasets["DBK-3"] = dbk3
+        output_datasets["DBK-3A"] = dbk3a
+
+        consumption_sheet = create_consumption_sheet(
+            dbk2,
+            dbk2a,
+            consumption_df,
+            consumption_df_dbk
+        )
+
+        output_datasets["Consumption Sheet"] = consumption_sheet
+
+        count_calculation_sheet = []
+        sr_mapping_sheet = []
+
+        export_part_no_list = export_statement[
+            'Part Number of Export Product'
+        ].dropna().unique()
+
+        for item in export_part_no_list:
+
+            filtered_rows = export_statement[
+                export_statement['Part Number of Export Product'] == item
+            ]
+
+            count = len(filtered_rows)
+
+            count_calculation_sheet.append({
+                'Export Part Number': item,
+                'Count': count
+            })
+
+            for sr in filtered_rows['SR']:
+                sr_mapping_sheet.append({
+                    'Export Part Number': item,
+                    'SR': sr
+                })
+
+        count_calculation_sheet = pd.DataFrame(count_calculation_sheet)
+        sr_mapping_sheet = pd.DataFrame(sr_mapping_sheet)
+
+        output_datasets['Count Calculation Sheet'] = count_calculation_sheet
+        output_datasets['SR Mapping Sheet'] = sr_mapping_sheet
+
+        required_cols = [
+            "DESCRIPTION",
+            "Qty Consumed",
+            "Amt Claimed",
+            "PER  UNIT A. VALUE (Rs.)"
+        ]
+
+        per_unit_assessable_value_df = consumption_sheet[required_cols].copy()
+        output_datasets['Per Unit Assessable Value'] = per_unit_assessable_value_df
+
+        lookup_summary_df = (
+            consumption_sheet
+            .groupby("DESCRIPTION", as_index=False)
+            .agg({
+                "Qty Consumed": "sum",
+                "Amt Claimed": "sum",
+                "PER  UNIT A. VALUE (Rs.)": "sum"
+            })
+        )
+
+        lookup_summary_df["Custom Duty Per Unit"] = (
+            lookup_summary_df["Amt Claimed"]
+            / lookup_summary_df["Qty Consumed"]
+        )
+
+        lookup_summary_df["Custom Duty Per Unit"] = (
+            lookup_summary_df["Custom Duty Per Unit"]
+            .replace([np.inf, -np.inf], 0)
+            .fillna(0)
+        )
+
+
+        per_unit_ass_value_df = []
+
+        consumption_df = consumption_sheet.copy()
+
+        for _, row in consumption_df.iterrows():
+            per_unit_ass_value_df.append({
+                "DESCRIPTION": row["DESCRIPTION"],
+                "Qty Consumed": row["Qty Consumed"],
+                "Amt Claimed": row["Amt Claimed"],
+                "PER  UNIT A. VALUE (Rs.)": row["PER  UNIT A. VALUE (Rs.)"],
+            })
+
+        per_unit_ass_value_df = pd.DataFrame(per_unit_ass_value_df)
+
+        per_unit_df = per_unit_ass_value_df.copy()
+
+        lookup_summary_df = (
+            per_unit_df
+            .groupby('DESCRIPTION', as_index=False)
+            .agg({
+                'Qty Consumed': 'sum',
+                'Amt Claimed': 'sum',
+                'PER  UNIT A. VALUE (Rs.)': 'mean'
+            })
+        )
+
+        lookup_summary_df['Custom Duty Per Unit'] = (
+            lookup_summary_df['Amt Claimed']
+            / lookup_summary_df['Qty Consumed']
+        )
+
+        lookup_summary_df['Custom Duty Per Unit'] = (
+            lookup_summary_df['Custom Duty Per Unit']
+            .replace([float('inf'), -float('inf')], 0)
+            .fillna(0)
+        )
+
+        output_datasets['Per Unit Lookup Summary'] = lookup_summary_df
+
+        calculation_sheet, unfullfilled_df = create_calculation_sheet(
+            export_statement,
+            consumption_sheet,
+            bom_working_df,
+            count_calculation_sheet,
+            sr_mapping_sheet,
+            per_unit_assessable_value_df,
+            lookup_summary_df
+        )
+
+        output_datasets["Calculation Sheet"] = calculation_sheet
+
+        annexure_inv, annexure_sb, value_addition,br_and_drawback_df_pivot = create_annexures(export_statement, calculation_sheet)
+        output_datasets["Invoice wise Annexure"] = annexure_inv
+        output_datasets["SB wise Annexure"] = annexure_sb
+        output_datasets["Value Addition Sheet"] = value_addition
+        output_datasets["br_and_drawback_df_pivot"] = br_and_drawback_df_pivot
+
+        save_all_outputs2(output_datasets, month, config)
+
+
 def main(config: dict,datasets:dict,months:dict,version:int):
 
     for i, month in enumerate(months):
@@ -2313,7 +2133,7 @@ def main(config: dict,datasets:dict,months:dict,version:int):
         output_datasets['Per Unit Lookup Summary'] = lookup_summary_df
         
         
-        # # ===== STEP 55-71: Create Calculation Sheet =====
+        # STEP 55-71: Create Calculation Sheet 
         calculation_sheet, unfullfilled_df = create_calculation_sheet(export_statement, consumption_sheet, bom_working_df,count_calculation_sheet,sr_mapping_sheet,per_unit_assessable_value_df,lookup_summary_df)
         output_datasets["Calculation Sheet"] = calculation_sheet
         output_datasets['unfullfilled_df'] = unfullfilled_df
@@ -2327,7 +2147,7 @@ def main(config: dict,datasets:dict,months:dict,version:int):
         output_datasets["SB wise Annexure"] = annexure_sb
         output_datasets["Value Addition Sheet"] = value_addition
         output_datasets["tf"] = tf
-        # mainFunction(new_shiping_bill)
+        mainFunction(new_shiping_bill)
         
         print(f"\nOutput datasets summary for {month}:")
         for sheet_name, df in output_datasets.items():
@@ -2340,7 +2160,7 @@ def main(config: dict,datasets:dict,months:dict,version:int):
         save_all_outputs(output_datasets, month, config)
       
         
-        print(f"✅ Completed processing for {month}")
+        print(f"Completed processing for {month}")
     
     print("\nAll months processed successfully!")
     print("=" * 50)

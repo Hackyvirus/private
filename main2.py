@@ -115,7 +115,7 @@ def find_column(df: pd.DataFrame, keywords: list, exact_match: str = None) -> st
                 return col
     return None
 
-def process_sb_data(dbk_df: pd.DataFrame) -> pd.DataFrame:
+def process_sb_data_second(dbk_df: pd.DataFrame,config: dict) -> pd.DataFrame:
     dbk_df = dbk_df.copy()
 
     if 'SR' not in dbk_df.columns:
@@ -124,120 +124,366 @@ def process_sb_data(dbk_df: pd.DataFrame) -> pd.DataFrame:
 
     return dbk_df
 
+def process_sb_data(sb_df: pd.DataFrame,config: dict ,version=1) -> pd.DataFrame:
+    if version == 1:
+        if sb_df.empty:
+            print("SB DataFrame is empty!")
+            return sb_df
+        
+        # print(f"Processing SB data for {month}...")
+        sb_df = sb_df.copy()
+        print('sb_dfsb_df',sb_df.columns)
+        column_mapping = {
+        "Filename": "Filename",
+        "SB No": "SB No",
+        "SB Date": "SB Date",
+        'Export Part no':'Export Part no',
+        "Port Code": "Port Code",
+        "INVOICE Dt.(REF)": "Invoice Date",
+        "ASSESS": "Assess",
+        "EXMN": "Examination",
+        "MEIS": "MEIS",
+        "DBK": "DBK",
+        "RODTP": "RODTP",
+        "DFRC": "DFRC",
+        "LUT": "LUT",
+        "STATE OF ORIGIN(STATUS)": "State of Origin",
+        "PORT OF FINAL DESTINATION(STATUS)": "Port of Final Destination",
+        "PORT OF DISCHARGE(STATUS)": "Port of Discharge",
+        "COUNTRY OF FINAL DESTINATION(STATUS)": "Country of Destination",
+        "AD CODE(DECLAREN DETAILS)": "AD Code",
+        "CB NAME(DECLAREN DETAILS)": "FOREX Bank",
+        "DBK BANK A/C NO(DECLAREN DETAILS)": "DBK Bank",
+        "IFSC NO(DECLAREN DETAILS)": "IFSC No",
+        "EXPORTER'S NAME & ADDRESS(DECLAREN DETAILS)": "Exporter Name",
+        "CONSIGNEE NAME & ADDRESS(DECLAREN DETAILS)": "Customer Name",
+        "FOB (INR)": "FOB",
+        "FREIGHT(INR)(VALU SUMMA)": "FREIGHT",
+        "INSURANC(INR)(VALU SUMMA)": "INSURANCE",
+        "DISCOU(INR)(VALU SUMMA)": "DISCOUNT",
+        "COM(INR)(VALU SUMMA)": "COMMISSION",
+        "DEDUCTIONS(INR)(VALU SUMMA)": "DEDUCTION",
+        "DUTY(INR)(VALU SUMMA)": "DUTY",
+        "DBK CLAIM(INR)(EX.PR.)": "DBK CLAIM",
+        "RODTEP AMT(INR)(EX.PR.)": "RODTEP",
+        "INVOICE No.(REF)": "Invoice Number",
+        "INVOICE AMOUNT(INVOICE DETAILS)": "Invoice Value",
+        "CURRENCY(INVOICE DETAILS)": "Currency",
+        "INVTERM(REF)": "Invterm",
+        "EXCHANGE RATE(VAL DTLS)": "Exchange Rate",
+        "INV S.No": "Invoice SNO",
+        "ItemSNo": "Item SNO",
+        "HS CD": "HSN",
+        "DESCRIPTION": "Description",
+        "QUANTITY(ITEM DETAILS)": "QTY",
+        "UQC(ITEM DETAILS)": "Unit",
+        "RATE": "Rate",
+        "VALUE(F/C)": "Extended Value",
+        "SCHCOD": "Scheme Code",
+        "SCHEME DESCRIPTION": "Scheme Description",
+        "EXPQTY(AA / DFIA LICENCE DETAILS)": "Exp QTY",
+        "EXPUQC(AA / DFIA LICENCE DETAILS)": "UQC",
+        "EXP FOB VALUE(AA / DFIA LICENCE DETAILS)": "FOB Value(Licence Details)",
+        "DBK SNO(DRAWBACK & ROSL CLAIM)": "DBK_SNo",
+        "QTY/WT(DRAWBACK & ROSL CLAIM)": "QTY_WT",
+        "VALUE(DRAWBACK & ROSL CLAIM)": "DBK_Value",
+        "DBK RATE(DRAWBACK & ROSL CLAIM)": "DBK_Rate",
+        "DBK AMT(DRAWBACK & ROSL CLAIM)": "DBK_Amt",
+        "LEO Date.(PROCESS DETAILS)": "LEO DATE",
+        "PMV": "PMV",
+        "SQC MSR": "SQC MSR",    
+        }
+        sb_df = sb_df[list(column_mapping.keys())].rename(columns=column_mapping)
+        final_columns = list(column_mapping.values())
+        sb_df = sb_df[final_columns]
+
+        
+        # Step 4: Add Plant column
+        if 'Plant' not in sb_df.columns:
+            sb_df.insert(0, 'Plant', '')
+            print("Step 4) Plant Column Added")
+        
+        # Step 5: Map plants
+        address_col = find_column(sb_df, ['Exporter Address'])
+        if address_col:
+            sb_df['Plant'] = sb_df[address_col].apply(map_plant)
+            print(f"Step 5) Mapped plants using column: {address_col}")
+        
+        # Step 7: Apply filters
+        scheme_col = find_column(sb_df, ['Scheme Code'])
+        if scheme_col:
+            valid_schemes = config["filter_conditions"].get("scheme_codes", [19, 43])
+            sb_df = sb_df[sb_df[scheme_col].isin(valid_schemes)]
+            print(f"Step 7A) Applied scheme code filter: {len(sb_df)} rows remaining")
+        
+        dbk_col = find_column(sb_df, ['DBK_SNo'])
+        if dbk_col:
+            mask = (sb_df[dbk_col].astype(str).str.startswith('9807') & 
+                    sb_df[dbk_col].astype(str).str.endswith('B'))
+            sb_df = sb_df[mask]
+            print(f"Step 7B) Applied DBK_SNo filter: {len(sb_df)} rows remaining")
+        
+        # Step 8-10: Create unique keys
+        if 'Unique' not in sb_df.columns:
+            sb_df['Unique'] = ''
+        if 'Export Part no' not in sb_df.columns:
+            sb_df['Export Part no'] = ''
+        
+        invoice_col = find_column(sb_df, ['Invoice Number'])
+        item_col = find_column(sb_df, ['Item SNO'])
+        
+        if invoice_col and item_col:
+            sb_df['Unique'] = sb_df[invoice_col].astype(str) + sb_df[item_col].astype(str)
+            print(f"Step 10) Created unique key")
+        
+        # Step 12-13: Map Export Item No.
+        # if not current_esr_df.empty and not pre_esr_df.empty:
+        #     esr_invoice_col = find_column(current_esr_df, ['Invoice Number'])
+        #     esr_item_col = find_column(current_esr_df, ['Sequence'])
+        #     pre_esr_invoice_col = find_column(pre_esr_df, ['Invoice Number'])
+        #     pre_esr_item_col = find_column(pre_esr_df, ['Sequence'])
+
+        #     if esr_invoice_col and esr_item_col:
+        #         current_esr_df['Unique'] = (
+        #             current_esr_df[esr_invoice_col].astype(str) +
+        #             current_esr_df[esr_item_col].astype(str)
+        #         )
+
+        #     if pre_esr_invoice_col and pre_esr_item_col:
+        #         pre_esr_df['Unique'] = (
+        #             pre_esr_df[pre_esr_invoice_col].astype(str) +
+        #             pre_esr_df[pre_esr_item_col].astype(str)
+        #         )
+
+        #     item_code_col = find_column(current_esr_df, ['Item Code'])
+        #     pre_item_code_col = find_column(pre_esr_df, ['Item Code'])
+
+        #     if item_code_col and 'Unique' in current_esr_df.columns:
+        #         lookup_dict = current_esr_df.set_index('Unique')[item_code_col].to_dict()
+        #         sb_df['Export Part no'] = sb_df['Unique'].map(lookup_dict)
+        #         print("Step 13A: Added 'Export Part no' from CURRENT ESR")
+
+        #     if pre_item_code_col and 'Unique' in pre_esr_df.columns:
+        #         lookup_dict_prev = pre_esr_df.set_index('Unique')[pre_item_code_col].to_dict()
+        #         sb_df['Export Part no'] = sb_df['Export Part no'].fillna(
+        #             sb_df['Unique'].map(lookup_dict_prev)
+        #         )
+        #         print("Step 13B: Filled missing 'Export Part no' from PREVIOUS ESR")
+        
+        if 'Export Part no' in sb_df.columns:
+            initial_count = len(sb_df)
+            sb_df = sb_df[~sb_df['Export Part no'].astype(str).str.startswith('I')]
+            removed_count = initial_count - len(sb_df)
+            print(f"Step 14) Removed {removed_count} development items")
+        
+        # if 'Plant' in sb_df.columns and 'Port Code' in sb_df.columns:
+        #     result = (
+        #         sb_df[sb_df['Plant'].isin(['INBD', 'AIB', 'AIX'])]
+        #         .groupby('Plant')['Port Code']
+        #         .nunique()
+        #         .reset_index(name='Unique_PortCode_Count')
+        #     )
+        #     print(f"\nTotal BR Applications required: {result['Unique_PortCode_Count'].sum()}")
+
+        if 'SR' not in sb_df.columns:
+            sr_values = range(1, len(sb_df) + 1)
+            sb_df.insert(0, "SR", sr_values)
+
+        return sb_df
+
+    else:
+         if 'SR' not in sb_df.columns:
+            sr_values = range(1, len(sb_df) + 1)
+            sb_df.insert(0, "SR", sr_values)
+            return sb_df
+
+    # else:
+    #     sb_df = sb_df.copy()
+    #     column_mapping = {
+    #     "Filename": "Filename",
+    #     "SB No": "SB No",
+    #     "SB Date": "SB Date",
+    #     'Export Part no':'Export Part no',
+    #     "Port Code": "Port Code",
+    #     "INVOICE Dt.(REF)": "Invoice Date",
+    #     "ASSESS": "Assess",
+    #     "EXMN": "Examination",
+    #     "MEIS": "MEIS",
+    #     "DBK": "DBK",
+    #     "RODTP": "RODTP",
+    #     "DFRC": "DFRC",
+    #     "LUT": "LUT",
+    #     "STATE OF ORIGIN(STATUS)": "State of Origin",
+    #     "PORT OF FINAL DESTINATION(STATUS)": "Port of Final Destination",
+    #     "PORT OF DISCHARGE(STATUS)": "Port of Discharge",
+    #     "COUNTRY OF FINAL DESTINATION(STATUS)": "Country of Destination",
+    #     "AD CODE(DECLAREN DETAILS)": "AD Code",
+    #     "CB NAME(DECLAREN DETAILS)": "FOREX Bank",
+    #     "DBK BANK A/C NO(DECLAREN DETAILS)": "DBK Bank",
+    #     "IFSC NO(DECLAREN DETAILS)": "IFSC No",
+    #     "EXPORTER'S NAME & ADDRESS(DECLAREN DETAILS)": "Exporter Name",
+    #     "CONSIGNEE NAME & ADDRESS(DECLAREN DETAILS)": "Customer Name",
+    #     "FOB (INR)": "FOB",
+    #     "FREIGHT(INR)(VALU SUMMA)": "FREIGHT",
+    #     "INSURANC(INR)(VALU SUMMA)": "INSURANCE",
+    #     "DISCOU(INR)(VALU SUMMA)": "DISCOUNT",
+    #     "COM(INR)(VALU SUMMA)": "COMMISSION",
+    #     "DEDUCTIONS(INR)(VALU SUMMA)": "DEDUCTION",
+    #     "DUTY(INR)(VALU SUMMA)": "DUTY",
+    #     "DBK CLAIM(INR)(EX.PR.)": "DBK CLAIM",
+    #     "RODTEP AMT(INR)(EX.PR.)": "RODTEP",
+    #     "INVOICE No.(REF)": "Invoice Number",
+    #     "INVOICE AMOUNT(INVOICE DETAILS)": "Invoice Value",
+    #     "CURRENCY(INVOICE DETAILS)": "Currency",
+    #     "INVTERM(REF)": "Invterm",
+    #     "EXCHANGE RATE(VAL DTLS)": "Exchange Rate",
+    #     "INV S.No": "Invoice SNO",
+    #     "ItemSNo": "Item SNO",
+    #     "HS CD": "HSN",
+    #     "DESCRIPTION": "Description",
+    #     "QUANTITY(ITEM DETAILS)": "QTY",
+    #     "UQC(ITEM DETAILS)": "Unit",
+    #     "RATE": "Rate",
+    #     "VALUE(F/C)": "Extended Value",
+    #     "SCHCOD": "Scheme Code",
+    #     "SCHEME DESCRIPTION": "Scheme Description",
+    #     "EXPQTY(AA / DFIA LICENCE DETAILS)": "Exp QTY",
+    #     "EXPUQC(AA / DFIA LICENCE DETAILS)": "UQC",
+    #     "EXP FOB VALUE(AA / DFIA LICENCE DETAILS)": "FOB Value(Licence Details)",
+    #     "DBK SNO(DRAWBACK & ROSL CLAIM)": "DBK_SNo",
+    #     "QTY/WT(DRAWBACK & ROSL CLAIM)": "QTY_WT",
+    #     "VALUE(DRAWBACK & ROSL CLAIM)": "DBK_Value",
+    #     "DBK RATE(DRAWBACK & ROSL CLAIM)": "DBK_Rate",
+    #     "DBK AMT(DRAWBACK & ROSL CLAIM)": "DBK_Amt",
+    #     "LEO Date.(PROCESS DETAILS)": "LEO DATE",
+    #     "PMV": "PMV",
+    #     "SQC MSR": "SQC MSR",    
+    #     }
+    #     sb_df = sb_df[list(column_mapping.keys())].rename(columns=column_mapping)
+    #     final_columns = list(column_mapping.values())
+    #     sb_df = sb_df[final_columns]
+
+    #     if 'SR' not in sb_df.columns:
+    #         sr_values = range(1, len(sb_df) + 1)
+    #         sb_df.insert(0, "SR", sr_values)
+    #     return sb_df
+
+# def create_export_statement(
+#     sb_df: pd.DataFrame,
+#     config: dict,
+#     month: str,
+#     output_base: Path = Path("./data/outputs")
+# ) -> pd.DataFrame:
+
+#     if sb_df.empty:
+#         print(f"⚠️ No SB data for {month}, skipping Export Statement.")
+#         return pd.DataFrame()
+
+#     print(f"📋 Creating Export Statement for {month}...")
+
+#     month_output_path = output_base / month
+#     month_output_path.mkdir(parents=True, exist_ok=True)
+#     export_statement_path = month_output_path / "export-statement.xlsx"
+
+#     export_df = pd.DataFrame({
+#         "SR": range(1, len(sb_df) + 1),
+#         "INVOICE NO": sb_df.get("Invoice Number"),
+#         "Invoice Date": pd.to_datetime(sb_df.get("Invoice Date"), errors="coerce").dt.strftime("%d/%m/%Y"),
+#         "SB No": sb_df.get("SB No"),
+#         "SB Date": pd.to_datetime(sb_df.get("SB Date"), errors="coerce").dt.strftime("%d/%m/%Y"),
+#         "LEO  Date": pd.to_datetime(sb_df.get("LEO DATE"), errors="coerce").dt.strftime("%d/%m/%Y"),
+#         "PORT OF EXPORT": sb_df.get("Port Code"),
+#         "Part Number of Export Product": sb_df.get("Export Part no."),
+#         "DESCRIPTION  OF  THE EXPORT  PRODUCT AS  PER  SHIPPING  BILL": sb_df.get("Description"),
+#         "QTY(Nos)": sb_df.get("QTY"),
+#         "FOB VALUE as per SB (Rs)": sb_df.get("DBK_Value"),
+#         "PM  VALUE as per SB (Rs)": sb_df.get("DBK_Value") * 1.1,
+#         "NET Wt": sb_df.get("SQC MSR"),
+#     })
+#     print("++++",export_df['Part Number of Export Product'].head())
+#     # Calculated fields
+#     air_dbk_percent = config.get("parameters", {}).get("air_dbk_percent", 0.02)
+#     export_df["AIR DBK"] = sb_df.get("DBK_Value") * air_dbk_percent
+
+#     unique_row = pd.Series("", index=export_df.columns)
+#     unique_row.iloc[0] = "Unique Values"
+#     unique_row["SB No"] = export_df["SB No"].nunique()
+
+#     total_row = export_df[[
+#         "QTY(Nos)",
+#         "FOB VALUE as per SB (Rs)",
+#         "PM  VALUE as per SB (Rs)",
+#         "NET Wt",
+#         "AIR DBK"
+#     ]].sum().round()
+
+#     total_row = total_row.reindex(export_df.columns, fill_value="")
+#     total_row.iloc[0] = "TOTAL"
+
+#     empty_row = pd.Series("", index=export_df.columns)
+
+#     export_df = pd.concat(
+#         [export_df,
+#          empty_row.to_frame().T,
+#          unique_row.to_frame().T,
+#          empty_row.to_frame().T,
+#          total_row.to_frame().T],
+#         ignore_index=True
+#     )
+
+#     with pd.ExcelWriter(export_statement_path, engine="openpyxl") as writer:
+#         export_df.to_excel(
+#             writer,
+#             sheet_name="Export Statement sheet",
+#             index=False,
+#             startrow=6
+#         )
+
+#         wb = writer.book
+#         ws = wb["Export Statement sheet"]
+
+#         ws.merge_cells("A1:O1")
+#         ws.merge_cells("A2:O2")
+#         ws.merge_cells("A4:O4")
+
+#         ws["A1"] = config.get("company", "Company Name")
+#         ws["A2"] = config.get("office_address", "Office Address")
+#         ws["A4"] = "Export Statement"
+
+#         ws["A1"].font = Font(size=14, bold=True)
+#         ws["A2"].font = Font(size=10)
+#         ws["A4"].font = Font(size=10, bold=True)
+
+#         for cell in ["A1", "A2", "A4"]:
+#             ws[cell].alignment = Alignment(horizontal="center")
+
+#     print(f"✅ Export Statement created correctly: {len(export_df)} rows")
+#     return export_df
+
 def create_export_statement(
     sb_df: pd.DataFrame,
     config: dict,
     month: str,
-    output_base: Path = Path("./data/outputs")
+    output_base: Path = Path("./data/outputs"),
+    attempt: str = 'first'
 ) -> pd.DataFrame:
 
-    if sb_df.empty:
-        print(f"⚠️ No SB data for {month}, skipping Export Statement.")
-        return pd.DataFrame()
-
-    print(f"📋 Creating Export Statement for {month}...")
-
-    month_output_path = output_base / month
-    month_output_path.mkdir(parents=True, exist_ok=True)
-    export_statement_path = month_output_path / "export-statement.xlsx"
-
-    export_df = pd.DataFrame({
-        "SR": range(1, len(sb_df) + 1),
-        "INVOICE NO": sb_df.get("Invoice Number"),
-        "Invoice Date": pd.to_datetime(sb_df.get("Invoice Date"), errors="coerce").dt.strftime("%d/%m/%Y"),
-        "SB No": sb_df.get("SB No"),
-        "SB Date": pd.to_datetime(sb_df.get("SB Date"), errors="coerce").dt.strftime("%d/%m/%Y"),
-        "LEO  Date": pd.to_datetime(sb_df.get("LEO DATE"), errors="coerce").dt.strftime("%d/%m/%Y"),
-        "PORT OF EXPORT": sb_df.get("Port Code"),
-        "Part Number of Export Product": sb_df.get("Export Part no."),
-        "DESCRIPTION  OF  THE EXPORT  PRODUCT AS  PER  SHIPPING  BILL": sb_df.get("Description"),
-        "QTY(Nos)": sb_df.get("QTY"),
-        "FOB VALUE as per SB (Rs)": sb_df.get("DBK_Value"),
-        "PM  VALUE as per SB (Rs)": sb_df.get("DBK_Value") * 1.1,
-        "NET Wt": sb_df.get("SQC MSR"),
-    })
-    print("++++",export_df['Part Number of Export Product'].head())
-    # Calculated fields
-    air_dbk_percent = config.get("parameters", {}).get("air_dbk_percent", 0.02)
-    export_df["AIR DBK"] = sb_df.get("DBK_Value") * air_dbk_percent
-
-    unique_row = pd.Series("", index=export_df.columns)
-    unique_row.iloc[0] = "Unique Values"
-    unique_row["SB No"] = export_df["SB No"].nunique()
-
-    total_row = export_df[[
-        "QTY(Nos)",
-        "FOB VALUE as per SB (Rs)",
-        "PM  VALUE as per SB (Rs)",
-        "NET Wt",
-        "AIR DBK"
-    ]].sum().round()
-
-    total_row = total_row.reindex(export_df.columns, fill_value="")
-    total_row.iloc[0] = "TOTAL"
-
-    empty_row = pd.Series("", index=export_df.columns)
-
-    export_df = pd.concat(
-        [export_df,
-         empty_row.to_frame().T,
-         unique_row.to_frame().T,
-         empty_row.to_frame().T,
-         total_row.to_frame().T],
-        ignore_index=True
-    )
-
-    with pd.ExcelWriter(export_statement_path, engine="openpyxl") as writer:
-        export_df.to_excel(
-            writer,
-            sheet_name="Export Statement sheet",
-            index=False,
-            startrow=6
-        )
-
-        wb = writer.book
-        ws = wb["Export Statement sheet"]
-
-        ws.merge_cells("A1:O1")
-        ws.merge_cells("A2:O2")
-        ws.merge_cells("A4:O4")
-
-        ws["A1"] = config.get("company", "Company Name")
-        ws["A2"] = config.get("office_address", "Office Address")
-        ws["A4"] = "Export Statement"
-
-        ws["A1"].font = Font(size=14, bold=True)
-        ws["A2"].font = Font(size=10)
-        ws["A4"].font = Font(size=10, bold=True)
-
-        for cell in ["A1", "A2", "A4"]:
-            ws[cell].alignment = Alignment(horizontal="center")
-
-    print(f"✅ Export Statement created correctly: {len(export_df)} rows")
-    return export_df
-
-def create_export_statement_main(
-    sb_df: pd.DataFrame,
-    config: dict,
-    month: str,
-    output_base: Path = Path("./data/outputs")
-) -> pd.DataFrame:
     if sb_df.empty:
         print(f"No SB data for {month}, skipping Export Statement.")
         return pd.DataFrame()
 
     print(f"Creating Export Statement for {month}...")
 
-    output_base = Path(output_base) 
+    output_base = Path(output_base)
     month_output_path = output_base / month
     month_output_path.mkdir(parents=True, exist_ok=True)
+    if attempt == 'first':
+        export_statement_path = month_output_path / "export-statement.xlsx"
+    elif attempt == "second":
+        export_statement_path = month_output_path / "export-statement-Main.xlsx"
+    else:
+        raise ValueError(f"Invalid attempt value: {attempt}")
 
-    # if attempt == 'first':
-    #     export_statement_path = month_output_path / "export-statement.xlsx"
-    # elif attempt == "second":
-    export_statement_path = month_output_path / "export-statement-Main.xlsx"
-
-    
     export_df = pd.DataFrame({
         "SR": range(1, len(sb_df) + 1),
         "INVOICE NO": sb_df.get("Invoice Number"),
@@ -246,7 +492,7 @@ def create_export_statement_main(
         "SB Date": pd.to_datetime(sb_df.get("SB Date"), errors="coerce").dt.strftime("%d/%m/%Y"),
         "LEO  Date": pd.to_datetime(sb_df.get("LEO DATE"), errors="coerce").dt.strftime("%d/%m/%Y"),
         "PORT OF EXPORT": sb_df.get("Port Code"),
-        "Part Number of Export Product": sb_df.get("Part Number of Export Product"),
+        "Part Number of Export Product": sb_df.get("Export Part no"),
         "DESCRIPTION  OF  THE EXPORT  PRODUCT AS  PER  SHIPPING  BILL": sb_df.get("Description"),
         "QTY(Nos)": sb_df.get("QTY"),
         "FOB VALUE as per SB (Rs)": sb_df.get("DBK_Value"),
@@ -283,9 +529,6 @@ def create_export_statement_main(
         ignore_index=True
     )
 
-    # -----------------------------
-    # Write Excel ONCE
-    # -----------------------------
     with pd.ExcelWriter(export_statement_path, engine="openpyxl") as writer:
         export_df.to_excel(
             writer,
@@ -312,8 +555,206 @@ def create_export_statement_main(
         for cell in ["A1", "A2", "A4"]:
             ws[cell].alignment = Alignment(horizontal="center")
 
-    print(f"✅ Export Statement created correctly: {len(export_df)} rows")
+    print(f"Export Statement created correctly: {len(export_df)} rows")
+    print('Part Number of Export Product')
+    print(export_df['Part Number of Export Product'])
     return export_df
+
+def create_export_statement_main(
+    sb_df: pd.DataFrame,
+    config: dict,
+    month: str,
+    output_base: Path = Path("./data/outputs"),
+    attempt: str = 'first'
+) -> pd.DataFrame:
+
+    if sb_df.empty:
+        print(f"No SB data for {month}, skipping Export Statement.")
+        return pd.DataFrame()
+
+    print(f"Creating Export Statement for {month}...")
+
+    output_base = Path(output_base)
+    month_output_path = output_base / month
+    month_output_path.mkdir(parents=True, exist_ok=True)
+ 
+    export_statement_path = month_output_path / "export-statement-Main.xlsx"
+
+
+    export_df = pd.DataFrame({
+        "SR": range(1, len(sb_df) + 1),
+        "INVOICE NO": sb_df.get("Invoice Number"),
+        "Invoice Date": pd.to_datetime(sb_df.get("Invoice Date"), errors="coerce").dt.strftime("%d/%m/%Y"),
+        "SB No": sb_df.get("SB No"),
+        "SB Date": pd.to_datetime(sb_df.get("SB Date"), errors="coerce").dt.strftime("%d/%m/%Y"),
+        "LEO  Date": pd.to_datetime(sb_df.get("LEO DATE"), errors="coerce").dt.strftime("%d/%m/%Y"),
+        "PORT OF EXPORT": sb_df.get("Port Code"),
+        "Part Number of Export Product": sb_df.get("Export Part no"),
+        "DESCRIPTION  OF  THE EXPORT  PRODUCT AS  PER  SHIPPING  BILL": sb_df.get("Description"),
+        "QTY(Nos)": sb_df.get("QTY"),
+        "FOB VALUE as per SB (Rs)": sb_df.get("DBK_Value"),
+        "PM  VALUE as per SB (Rs)": sb_df.get("DBK_Value") * 1.1,
+        "NET Wt": sb_df.get("SQC MSR"),
+    })
+
+    # Calculations
+    air_dbk_percent = config.get("parameters", {}).get("air_dbk_percent", 0.02)
+    export_df["AIR DBK"] = sb_df.get("DBK_Value") * air_dbk_percent
+
+    unique_row = pd.Series("", index=export_df.columns)
+    unique_row.iloc[0] = "Unique Values"
+    unique_row["SB No"] = export_df["SB No"].nunique()
+
+    total_row = export_df[[
+        "QTY(Nos)",
+        "FOB VALUE as per SB (Rs)",
+        "PM  VALUE as per SB (Rs)",
+        "NET Wt",
+        "AIR DBK"
+    ]].sum().round()
+
+    total_row = total_row.reindex(export_df.columns, fill_value="")
+    total_row.iloc[0] = "TOTAL"
+
+    empty_row = pd.Series("", index=export_df.columns)
+
+    export_df = pd.concat(
+        [export_df, empty_row.to_frame().T,
+         unique_row.to_frame().T,
+         empty_row.to_frame().T,
+         total_row.to_frame().T],
+        ignore_index=True
+    )
+
+    with pd.ExcelWriter(export_statement_path, engine="openpyxl") as writer:
+        export_df.to_excel(
+            writer,
+            sheet_name="Export Statement sheet",
+            index=False,
+            startrow=6
+        )
+
+        wb = writer.book
+        ws = wb["Export Statement sheet"]
+
+        ws.merge_cells("A1:O1")
+        ws.merge_cells("A2:O2")
+        ws.merge_cells("A4:O4")
+
+        ws["A1"] = config.get("company", "Company Name")
+        ws["A2"] = config.get("office_address", "Office Address")
+        ws["A4"] = "Export Statement"
+
+        ws["A1"].font = Font(size=14, bold=True)
+        ws["A2"].font = Font(size=10)
+        ws["A4"].font = Font(size=10, bold=True)
+
+        for cell in ["A1", "A2", "A4"]:
+            ws[cell].alignment = Alignment(horizontal="center")
+
+    print(f"Export Statement created correctly: {len(export_df)} rows")
+    print('Part Number of Export Product')
+    print(export_df['Part Number of Export Product'])
+    return export_df
+
+# def create_export_statement_main(
+#     sb_df: pd.DataFrame,
+#     config: dict,
+#     month: str,
+#     output_base: Path = Path("./data/outputs")
+# ) -> pd.DataFrame:
+#     if sb_df.empty:
+#         print(f"No SB data for {month}, skipping Export Statement.")
+#         return pd.DataFrame()
+
+#     print(f"Creating Export Statement for {month}...")
+
+#     output_base = Path(output_base) 
+#     month_output_path = output_base / month
+#     month_output_path.mkdir(parents=True, exist_ok=True)
+
+#     # if attempt == 'first':
+#     #     export_statement_path = month_output_path / "export-statement.xlsx"
+#     # elif attempt == "second":
+#     export_statement_path = month_output_path / "export-statement-Main.xlsx"
+
+    
+#     export_df = pd.DataFrame({
+#         "SR": range(1, len(sb_df) + 1),
+#         "INVOICE NO": sb_df.get("Invoice Number"),
+#         "Invoice Date": pd.to_datetime(sb_df.get("Invoice Date"), errors="coerce").dt.strftime("%d/%m/%Y"),
+#         "SB No": sb_df.get("SB No"),
+#         "SB Date": pd.to_datetime(sb_df.get("SB Date"), errors="coerce").dt.strftime("%d/%m/%Y"),
+#         "LEO  Date": pd.to_datetime(sb_df.get("LEO DATE"), errors="coerce").dt.strftime("%d/%m/%Y"),
+#         "PORT OF EXPORT": sb_df.get("Port Code"),
+#         "Part Number of Export Product": sb_df.get("Part Number of Export Product"),
+#         "DESCRIPTION  OF  THE EXPORT  PRODUCT AS  PER  SHIPPING  BILL": sb_df.get("Description"),
+#         "QTY(Nos)": sb_df.get("QTY"),
+#         "FOB VALUE as per SB (Rs)": sb_df.get("DBK_Value"),
+#         "PM  VALUE as per SB (Rs)": sb_df.get("DBK_Value") * 1.1,
+#         "NET Wt": sb_df.get("SQC MSR"),
+#     })
+
+#     # Calculations
+#     air_dbk_percent = config.get("parameters", {}).get("air_dbk_percent", 0.02)
+#     export_df["AIR DBK"] = sb_df.get("DBK_Value") * air_dbk_percent
+
+#     unique_row = pd.Series("", index=export_df.columns)
+#     unique_row.iloc[0] = "Unique Values"
+#     unique_row["SB No"] = export_df["SB No"].nunique()
+
+#     total_row = export_df[[
+#         "QTY(Nos)",
+#         "FOB VALUE as per SB (Rs)",
+#         "PM  VALUE as per SB (Rs)",
+#         "NET Wt",
+#         "AIR DBK"
+#     ]].sum().round()
+
+#     total_row = total_row.reindex(export_df.columns, fill_value="")
+#     total_row.iloc[0] = "TOTAL"
+
+#     empty_row = pd.Series("", index=export_df.columns)
+
+#     export_df = pd.concat(
+#         [export_df, empty_row.to_frame().T,
+#          unique_row.to_frame().T,
+#          empty_row.to_frame().T,
+#          total_row.to_frame().T],
+#         ignore_index=True
+#     )
+
+#     # -----------------------------
+#     # Write Excel ONCE
+#     # -----------------------------
+#     with pd.ExcelWriter(export_statement_path, engine="openpyxl") as writer:
+#         export_df.to_excel(
+#             writer,
+#             sheet_name="Export Statement sheet",
+#             index=False,
+#             startrow=6
+#         )
+
+#         wb = writer.book
+#         ws = wb["Export Statement sheet"]
+
+#         ws.merge_cells("A1:O1")
+#         ws.merge_cells("A2:O2")
+#         ws.merge_cells("A4:O4")
+
+#         ws["A1"] = config.get("company", "Company Name")
+#         ws["A2"] = config.get("office_address", "Office Address")
+#         ws["A4"] = "Export Statement"
+
+#         ws["A1"].font = Font(size=14, bold=True)
+#         ws["A2"].font = Font(size=10)
+#         ws["A4"].font = Font(size=10, bold=True)
+
+#         for cell in ["A1", "A2", "A4"]:
+#             ws[cell].alignment = Alignment(horizontal="center")
+
+#     print(f"✅ Export Statement created correctly: {len(export_df)} rows")
+#     return export_df
 
 def create_bom_working(export_df: pd.DataFrame, bom_file: str, bom_sheet: str, config: dict, month: str) -> tuple:
     """Create BOM Working file (Steps 20-42)"""
@@ -2269,7 +2710,7 @@ def mainFunction(sb: pd.DataFrame):
             continue
 
         # ===== STEP 1–15: Process SB Data =====
-        processed_sb = process_sb_data(sb_df)
+        processed_sb = process_sb_data_second(sb_df,config)
         FIRST_LEO_DATE = processed_sb['LEO DATE'].min()
 
         month_output = Path("./data/outputs") / month
@@ -2562,7 +3003,7 @@ def main():
             continue
 
         # ===== STEP 1-15: Process SB Data =====
-        processed_sb = process_sb_data(sb_df)
+        processed_sb = process_sb_data(sb_df,config)
         processed_sb['LEO DATE'] = pd.to_datetime(processed_sb['LEO DATE'])
         FIRST_LEO_DATE = processed_sb['LEO DATE'].min()
         
@@ -2787,7 +3228,7 @@ def main():
         output_datasets["SB wise Annexure"] = annexure_sb
         output_datasets["Value Addition Sheet"] = value_addition
         output_datasets["tf"] = tf
-        # mainFunction(new_shiping_bill)
+        mainFunction(new_shiping_bill)
         
         print(f"\nOutput datasets summary for {month}:")
         for sheet_name, df in output_datasets.items():

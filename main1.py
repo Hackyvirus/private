@@ -27,6 +27,12 @@ def load_config(config_path: str = "config.yaml") -> dict:
     with open(config_path, "r") as f:
         return yaml.safe_load(f)
 
+def format_date_ddmmyyyy(value):
+    try:
+        return pd.to_datetime(value).strftime("%d/%m/%Y")
+    except:
+        return ""
+   
 def read_input_files(base_dir: Path, config: dict) -> dict:
     """
     Reads input files for all months specified in config.
@@ -501,114 +507,284 @@ def map_to_dbk_format(rows, serial_no, required_qty=0):
 
     return mapped_rows
 
-def create_dbk_statements(boe_df: pd.DataFrame, consumption_df: pd.DataFrame, month: str, config: dict) -> tuple:
-    """Create DBK-2 and DBK-2A (Steps 48-51)"""
-    print(f"🔍 Creating DBK-2 and DBK-2A for {month}...")
+# def create_dbk_statements(boe_df: pd.DataFrame, consumption_df: pd.DataFrame, month: str, config: dict) -> tuple:
+#     """Create DBK-2 and DBK-2A (Steps 48-51)"""
+#     print(f"🔍 Creating DBK-2 and DBK-2A for {month}...")
 
-    if consumption_df.empty or boe_df.empty:
-        print("⚠️ Consumption or BOE data is empty!")
-        return pd.DataFrame(), pd.DataFrame()
+#     if consumption_df.empty or boe_df.empty:
+#         print("⚠️ Consumption or BOE data is empty!")
+#         return pd.DataFrame(), pd.DataFrame()
 
-    # Parse month
-    try:
-        month_str = month.strip()
-        for fmt in ["%B %Y", "%B-%Y", "%b %Y", "%b-%Y", "%B", "%b"]:
-            try:
-                current_date = datetime.strptime(month_str, fmt)
-                if fmt in ["%B", "%b"]:
-                    current_date = current_date.replace(year=datetime.now().year)
-                break
-            except:
-                continue
-        current_month_start = current_date.replace(day=1)
-    except Exception as e:
-        print(f"❌ Error parsing month '{month}': {e}")
-        return pd.DataFrame(), pd.DataFrame()
+#     # Parse month
+#     try:
+#         month_str = month.strip()
+#         for fmt in ["%B %Y", "%B-%Y", "%b %Y", "%b-%Y", "%B", "%b"]:
+#             try:
+#                 current_date = datetime.strptime(month_str, fmt)
+#                 if fmt in ["%B", "%b"]:
+#                     current_date = current_date.replace(year=datetime.now().year)
+#                 break
+#             except:
+#                 continue
+#         current_month_start = current_date.replace(day=1)
+#     except Exception as e:
+#         print(f"❌ Error parsing month '{month}': {e}")
+#         return pd.DataFrame(), pd.DataFrame()
 
-    # Preprocess BOE
-    desc_col = find_column(boe_df, ['Description', 'DESCRIPTION'])
-    qty_col = find_column(boe_df, ['QTY', 'Quantity'])
-    date_col = find_column(boe_df, ['B/E Date', 'BOE Date', 'Date'])
+#     # Preprocess BOE
+#     desc_col = find_column(boe_df, ['Description', 'DESCRIPTION'])
+#     qty_col = find_column(boe_df, ['QTY', 'Quantity'])
+#     date_col = find_column(boe_df, ['B/E Date', 'BOE Date', 'Date'])
     
-    if not all([desc_col, qty_col, date_col]):
-        print(f"❌ Missing required columns in BOE")
+#     if not all([desc_col, qty_col, date_col]):
+#         print(f"❌ Missing required columns in BOE")
+#         return pd.DataFrame(), pd.DataFrame()
+
+#     boe_df = boe_df.copy()
+#     boe_df['BE Date'] = pd.to_datetime(boe_df[date_col], errors='coerce', dayfirst=True)
+#     boe_df = boe_df[boe_df['BE Date'].notna()]
+
+#     # Exclude current month
+#     boe_df_filtered = boe_df[boe_df['BE Date'] < current_month_start].copy()
+#     print(f"📊 BOE rows (excluding current month): {len(boe_df_filtered)}")
+
+#     dbk2_rows, dbk2a_rows = [], []
+#     serial_no_dbk2 = 1
+#     serial_no_dbk2a = 1
+
+#     for idx, row in consumption_df.iterrows():
+#         part_no = str(row.get('part no', '')).strip()
+#         description = str(row.get('Name of the material /component', '')).strip()
+#         required_qty = pd.to_numeric(row.get('Total Export quantity', 0), errors='coerce')
+
+#         print(f"\n🔹 Processing: {part_no} | Required Qty: {required_qty}")
+#         if pd.isna(required_qty) or required_qty <= 0 or not part_no:
+#             continue
+
+#         # Find matching BOE
+#         matching_boe = boe_df_filtered[
+#             (boe_df_filtered[desc_col].astype(str).str.contains(part_no, case=False, na=False)) |
+#             (boe_df_filtered[desc_col].astype(str).str.contains(description, case=False, na=False) if description else False)
+#         ].copy()
+        
+#         if matching_boe.empty:
+#             print(f"⚠️ No matching BOE entries found for {part_no}")
+#             continue
+
+#         matching_boe = matching_boe.sort_values('BE Date')
+
+#         # Select rows until required qty is met
+#         cumulative_qty_total = 0
+#         total_selected_rows = []
+#         for _, boe_row in matching_boe.iterrows():
+#             boe_qty = pd.to_numeric(boe_row.get(qty_col, 0), errors='coerce')
+#             if pd.isna(boe_qty) or boe_qty <= 0:
+#                 continue
+#             total_selected_rows.append(boe_row)
+           
+#             cumulative_qty_total += boe_qty
+#             if cumulative_qty_total >= required_qty:
+#                 break
+#         total_count = len(total_selected_rows)
+
+#         # Decision: DBK-2 if ≤3 rows, DBK-2A if >3 rows
+#         if total_count <= 3 and total_count > 0:
+#             for boe_row in total_selected_rows:
+#                 mapped_row = map_to_dbk_format([boe_row.to_dict()], serial_no_dbk2, required_qty=required_qty)
+#                 serial_no_dbk2 += len(mapped_row)
+#                 dbk2_rows.extend(mapped_row)
+#         elif total_count > 3:
+#             for boe_row in total_selected_rows:
+#                 mapped_row = map_to_dbk_format([boe_row.to_dict()], serial_no_dbk2a, required_qty=required_qty)
+#                 serial_no_dbk2a += len(mapped_row)
+#                 dbk2a_rows.extend(mapped_row)
+
+#     columns = [
+#         "SR. NO.", "DESCRIPTION", "TECH. CHAR.", "S.NO. IN DBK I STATEMENT",
+#         "B/E. NO. & DT. UNDER WHICH IMPORTED", "B/E DATE", "NAME OF CUSTOMS HOUSE", "UNIT",
+#         "QTY. IMPORTED ORIGINALY", "ASSES-SABLE-VALUE(RS.)",
+#         "HEADING  NO. IN CUSTOMS TARIFF ACT1975", "RATE OF DUTY (%)",
+#         "COUNTRY  FROM WHERE  IMPORTED  & NAMEOF SUPPLIER", "IS ASSESSMENT FINAL",
+#         "AMOUNT  OF  DUTY PAID (Rs.)", "BCD", "SWS 10%", "TOTAL DUTY OF  CUSTOMS",
+#         "NAME & FULL ADD. OF SUPLR IN CASE FOREIGN MATRL/CMPNT OBTND LOCALY",
+#         "Stock available", "Remark"
+#     ]
+
+#     dbk2_df = pd.DataFrame(dbk2_rows, columns=columns) if dbk2_rows else pd.DataFrame(columns=columns)
+#     dbk2a_df = pd.DataFrame(dbk2a_rows, columns=columns) if dbk2a_rows else pd.DataFrame(columns=columns)
+
+#     print(f"✅ DBK-2: {len(dbk2_df)} rows")
+#     print(f"✅ DBK-2A: {len(dbk2a_df)} rows")
+
+#     return dbk2_df, dbk2a_df
+
+def create_dbk_statements_90days(boe_cs_df: pd.DataFrame, consumption_df, DATE, config):
+
+    if boe_cs_df.empty:
         return pd.DataFrame(), pd.DataFrame()
 
-    boe_df = boe_df.copy()
-    boe_df['BE Date'] = pd.to_datetime(boe_df[date_col], errors='coerce', dayfirst=True)
-    boe_df = boe_df[boe_df['BE Date'].notna()]
+    # -----------------------------
+    # Date setup
+    # -----------------------------
+    current_date = pd.Timestamp(DATE).normalize()
+    ninety_days_ago = current_date - pd.Timedelta(days=90)
 
-    # Exclude current month
-    boe_df_filtered = boe_df[boe_df['BE Date'] < current_month_start].copy()
-    print(f"📊 BOE rows (excluding current month): {len(boe_df_filtered)}")
+    # -----------------------------
+    # Detect required columns
+    # -----------------------------
+    desc_col = find_column(boe_cs_df, ['DESCRIPTION'])
+    qty_col  = find_column(boe_cs_df, ['Stock available', 'STOCK AVAILABLE','QTY','Quantity'])
+    date_col = find_column(boe_cs_df, ['B/E Date', 'BOE Date', 'Date'])
+
+    if not all([desc_col, qty_col, date_col]):
+        raise ValueError("Required BOE columns missing")
+
+    boe_cs_df = boe_cs_df.copy()
+
+    # -----------------------------
+    # Normalize BOE date
+    # -----------------------------
+    boe_cs_df["B/E DATE"] = pd.to_datetime(
+        boe_cs_df[date_col],
+        dayfirst=True,
+        errors="coerce"
+    ).dt.normalize()
+
+    boe_cs_df = boe_cs_df[boe_cs_df["B/E DATE"].notna()]
+
+    # -----------------------------
+    # Quantity tracking
+    # -----------------------------
+    boe_cs_df["_total_qty"] = pd.to_numeric(
+        boe_cs_df[qty_col],
+        errors="coerce"
+    ).fillna(0)
+
+    boe_cs_df["_used_qty"] = 0.0
+
+    # -----------------------------
+    # DBK classification (ONCE)
+    # -----------------------------
+    boe_cs_df["_dbk_type"] = boe_cs_df["B/E DATE"].apply(
+        lambda d: "DBK2" if ninety_days_ago <= d <= current_date else "DBK2A"
+    )
+
+    # =========================================================
+    # CONSUMPTION ALLOCATION (NO DBK ROW CREATION HERE)
+    # =========================================================
+    if not consumption_df.empty:
+
+        for _, cons in consumption_df.iterrows():
+
+            part_no = str(cons.get("part no", "")).strip()
+            desc    = str(cons.get("Name of the material /component", "")).strip()
+
+            required_qty = pd.to_numeric(
+                cons.get("Total Export quantity", 0),
+                errors="coerce"
+            )
+
+            if required_qty <= 0:
+                continue
+
+            matches = boe_cs_df[
+                (boe_cs_df[desc_col].astype(str).str.contains(part_no, case=False, na=False)) |
+                (boe_cs_df[desc_col].astype(str).str.contains(desc, case=False, na=False))
+            ].sort_values("B/E DATE")
+
+            remaining = required_qty
+
+            for idx, b in matches.iterrows():
+
+                available = b["_total_qty"] - boe_cs_df.at[idx, "_used_qty"]
+                if available <= 0:
+                    continue
+
+                consume = min(available, remaining)
+                boe_cs_df.at[idx, "_used_qty"] += consume
+                remaining -= consume
+
+                if remaining <= 0:
+                    break
 
     dbk2_rows, dbk2a_rows = [], []
-    serial_no_dbk2 = 1
-    serial_no_dbk2a = 1
+    sr2, sr2a = 1, 1
 
-    for idx, row in consumption_df.iterrows():
-        part_no = str(row.get('part no', '')).strip()
-        description = str(row.get('Name of the material /component', '')).strip()
-        required_qty = pd.to_numeric(row.get('Total Export quantity', 0), errors='coerce')
+    for _, b in boe_cs_df.iterrows():
 
-        print(f"\n🔹 Processing: {part_no} | Required Qty: {required_qty}")
-        if pd.isna(required_qty) or required_qty <= 0 or not part_no:
-            continue
+        b_dict = b.to_dict()
 
-        # Find matching BOE
-        matching_boe = boe_df_filtered[
-            (boe_df_filtered[desc_col].astype(str).str.contains(part_no, case=False, na=False)) |
-            (boe_df_filtered[desc_col].astype(str).str.contains(description, case=False, na=False) if description else False)
-        ].copy()
-        
-        if matching_boe.empty:
-            print(f"⚠️ No matching BOE entries found for {part_no}")
-            continue
+  
+        if b["_used_qty"] > 0:
+            b_dict["USED_QTY"] = b["_used_qty"]
+        else:
+            b_dict["USED_QTY"] = b["_total_qty"]
 
-        matching_boe = matching_boe.sort_values('BE Date')
+        mapped_row = {
+            "SR. NO.": None, 
+            "DESCRIPTION": b_dict.get("DESCRIPTION", ""),
+            "TECH. CHAR.": b_dict.get("TECH. CHAR.", ""),
+            "S.NO. IN DBK I STATEMENT": b_dict.get("S.NO. IN DBK I STATEMENT", ""),
+            "B/E. NO. & DT. UNDER WHICH IMPORTED":
+                b_dict.get("B/E. NO. & DT. UNDER WHICH IMPORTED", ""),
+            "B/E DATE": b_dict.get("B/E DATE", ""),
+            "NAME OF CUSTOMS HOUSE": b_dict.get("NAME OF CUSTOMS HOUSE ", ""),
+            "UNIT": b_dict.get("UNIT", ""),
+            "QTY. IMPORTED ORIGINALY": b_dict.get("QTY. IMPORTED ORIGINALY", 0),
+            "ASSES-SABLE-VALUE(RS.)": b_dict.get("ASSES-SABLE-VALUE(RS.)", 0),
+            "HEADING  NO. IN CUSTOMS TARIFF ACT1975":
+                b_dict.get("HEADING  NO. IN CUSTOMS TARIFF ACT1975", ""),
+            "RATE OF DUTY (%)": b_dict.get("RATE OF DUTY (%)", ""),
+            "COUNTRY  FROM WHERE  IMPORTED  & NAMEOF SUPPLIER":
+                b_dict.get("COUNTRY  FROM WHERE  IMPORTED  & NAMEOF SUPPLIER", ""),
+            "IS ASSESSMENT FINAL": b_dict.get("IS ASSESSMENT FINAL", ""),
+            "BCD": b_dict.get("BCD", 0),
+            "SWS 10%": b_dict.get("SWS 10%", 0),
+            "TOTAL DUTY OF  CUSTOMS":
+                b_dict.get("TOTAL DUTY OF  CUSTOMS", 0),
+            "NAME & FULL ADD. OF SUPLR IN CASE FOREIGN MATRL/CMPNT OBTND LOCALY":
+                b_dict.get(
+                    "NAME & FULL ADD. OF SUPLR IN CASE FOREIGN MATRL/CMPNT OBTND LOCALY", ""
+                ),
+            "Stock available": b_dict["USED_QTY"],
+            "Remark": ""
+        }
 
-        # Select rows until required qty is met
-        cumulative_qty_total = 0
-        total_selected_rows = []
-        for _, boe_row in matching_boe.iterrows():
-            boe_qty = pd.to_numeric(boe_row.get(qty_col, 0), errors='coerce')
-            if pd.isna(boe_qty) or boe_qty <= 0:
-                continue
-            total_selected_rows.append(boe_row)
-           
-            cumulative_qty_total += boe_qty
-            if cumulative_qty_total >= required_qty:
-                break
-        total_count = len(total_selected_rows)
+        if b["_dbk_type"] == "DBK2":
+            mapped_row["SR. NO."] = sr2
+            dbk2_rows.append(mapped_row)
+            sr2 += 1
+        else:
+            mapped_row["SR. NO."] = sr2a
+            dbk2a_rows.append(mapped_row)
+            sr2a += 1
 
-        # Decision: DBK-2 if ≤3 rows, DBK-2A if >3 rows
-        if total_count <= 3 and total_count > 0:
-            for boe_row in total_selected_rows:
-                mapped_row = map_to_dbk_format([boe_row.to_dict()], serial_no_dbk2, required_qty=required_qty)
-                serial_no_dbk2 += len(mapped_row)
-                dbk2_rows.extend(mapped_row)
-        elif total_count > 3:
-            for boe_row in total_selected_rows:
-                mapped_row = map_to_dbk_format([boe_row.to_dict()], serial_no_dbk2a, required_qty=required_qty)
-                serial_no_dbk2a += len(mapped_row)
-                dbk2a_rows.extend(mapped_row)
 
     columns = [
-        "SR. NO.", "DESCRIPTION", "TECH. CHAR.", "S.NO. IN DBK I STATEMENT",
-        "B/E. NO. & DT. UNDER WHICH IMPORTED", "B/E DATE", "NAME OF CUSTOMS HOUSE", "UNIT",
-        "QTY. IMPORTED ORIGINALY", "ASSES-SABLE-VALUE(RS.)",
-        "HEADING  NO. IN CUSTOMS TARIFF ACT1975", "RATE OF DUTY (%)",
-        "COUNTRY  FROM WHERE  IMPORTED  & NAMEOF SUPPLIER", "IS ASSESSMENT FINAL",
-        "AMOUNT  OF  DUTY PAID (Rs.)", "BCD", "SWS 10%", "TOTAL DUTY OF  CUSTOMS",
+        "SR. NO.","DESCRIPTION","TECH. CHAR.","S.NO. IN DBK I STATEMENT",
+        "B/E. NO. & DT. UNDER WHICH IMPORTED","B/E DATE","NAME OF CUSTOMS HOUSE","UNIT",
+        "QTY. IMPORTED ORIGINALY","ASSES-SABLE-VALUE(RS.)",
+        "HEADING  NO. IN CUSTOMS TARIFF ACT1975","RATE OF DUTY (%)",
+        "COUNTRY  FROM WHERE  IMPORTED  & NAMEOF SUPPLIER","IS ASSESSMENT FINAL",
+        "BCD","SWS 10%","TOTAL DUTY OF  CUSTOMS",
         "NAME & FULL ADD. OF SUPLR IN CASE FOREIGN MATRL/CMPNT OBTND LOCALY",
-        "Stock available", "Remark"
+        "Stock available","Remark"
     ]
 
-    dbk2_df = pd.DataFrame(dbk2_rows, columns=columns) if dbk2_rows else pd.DataFrame(columns=columns)
-    dbk2a_df = pd.DataFrame(dbk2a_rows, columns=columns) if dbk2a_rows else pd.DataFrame(columns=columns)
+    dbk2_df  = pd.DataFrame(dbk2_rows,  columns=columns)
+    dbk2a_df = pd.DataFrame(dbk2a_rows, columns=columns)
 
-    print(f"✅ DBK-2: {len(dbk2_df)} rows")
-    print(f"✅ DBK-2A: {len(dbk2a_df)} rows")
+    dbk2_df["B/E DATE"]  = dbk2_df["B/E DATE"].apply(format_date_ddmmyyyy)
+    dbk2a_df["B/E DATE"] = dbk2a_df["B/E DATE"].apply(format_date_ddmmyyyy)
+
+    total_boe = len(boe_cs_df)
+    total_dbk = len(dbk2_df) + len(dbk2a_df)
+
+    print(f"BOE rows : {total_boe}")
+    print(f"DBK rows : {total_dbk}")
+
+    if total_boe != total_dbk:
+        raise RuntimeError("❌ BOE and DBK row count mismatch")
 
     return dbk2_df, dbk2a_df
 
@@ -1094,6 +1270,334 @@ def create_annexures(export_df: pd.DataFrame, calc_df: pd.DataFrame) -> tuple:
     print(f"✅ Annexures created")
     return annexure_inv, annexure_sb, value_addition
 
+def set_border(cell, top=None, bottom=None, left=None, right=None):
+    cell.border = Border(
+        top=top or cell.border.top,
+        bottom=bottom or cell.border.bottom,
+        left=left or cell.border.left,
+        right=right or cell.border.right
+    )
+
+def add_sheet_footer(file_path, sheet_name, config):
+    wb = load_workbook(file_path)
+    ws = wb[sheet_name]
+    
+
+    max_col = ws.max_column
+    row = ws.max_row + 4
+
+    # -------- SAFE COLUMN LOGIC --------
+    left_end = min(4, max_col)
+    has_right = max_col > 4
+    right_start = max_col - 3 if has_right else None
+    thick = Side(style="medium")
+
+    date_value = config.get("date") or datetime.today().strftime("%d/%m/%Y")
+
+    bold = Font(bold=True)
+    normal = Font(bold=False)
+
+    if sheet_name == "DBK-1":
+
+        note_text = (
+            "@ Give convenient units by which goods are invoiced for export "
+            "(e.g. per tonne, per dozen/Pcs., per Sq. metre etc.). Notes: "
+            "1. The Units of quantity to be furnished in Col. 6 should be given "
+            "in such a manner that it could be related to Statements II and III respectively. "
+            "2. Maintenance stores/materials such as lubricating oil, greases, fuel etc. "
+            "which are employed to run the machinery and plant should be excluded. "
+            "3. The data for packing materials should be for the same unit quantity for which "
+            "data for export product for raw materials and components have been given. "
+            "4. Only these raw materials/components etc. to be indicated for which proof of "
+            "payment of Customs/Central Excise duties is shown in DBK-II/III. "
+            "Details of such inputs need not be given where no benefit of duty paid is claimed "
+            "because of MODVAT or absence of proof of duty. Only a brief mention of such inputs "
+            "being used would be sufficient."
+        )
+
+
+        ws.cell(row=row, column=1, value=note_text)
+        ws.cell(row=row, column=1).alignment = Alignment(wrap_text=True, vertical="top")
+        ws.merge_cells(start_row=row, start_column=1, end_row=row + 4, end_column=max_col)
+
+        for col in range(1, max_col + 1):
+                cell = ws.cell(row=row, column=col)
+                cell.border = Border(
+                    top=thick,
+                    bottom=thick,
+                    left=thick,
+                    right=thick
+                )
+        row += 7
+
+        ws.cell(row=row, column=1, value="CERTIFICATE REQUIRED FOR DBK-I STATEMENT")
+        ws.cell(row=row, column=1).font = bold
+        ws.cell(row=row, column=1).alignment = Alignment(horizontal="center")
+        ws.merge_cells(start_row=row, start_column=1, end_row=row, end_column=max_col)
+        for col in range(1, max_col + 1):
+            cell = ws.cell(row=row, column=col)
+
+            cell.border = Border(
+                top=thick,
+                bottom=thick,
+                left=thick if col == 1 else Side(style=None),
+                right=thick if col == max_col else Side(style=None),
+            )
+        row += 2
+
+        cert1 = (
+            "I. On behalf of the applicant, I hereby certify that the materials as mentioned "
+            "above are actually required and being used for production of export product."
+        )
+
+        ws.cell(row=row, column=1, value=cert1)
+        ws.cell(row=row, column=1).alignment = Alignment(wrap_text=True)
+        ws.merge_cells(start_row=row, start_column=1, end_row=row , end_column=max_col)
+        for col in range(1, max_col + 1):
+            cell = ws.cell(row=row, column=col)
+
+            cell.border = Border(
+                top=thick,
+                bottom=thick,
+                left=thick if col == 1 else Side(style=None),
+                right=thick if col == max_col else Side(style=None),
+            )
+        row += 3
+
+        ws.cell(row=row, column=1, value=f"Place   {config.get('CA_place', '')}")
+        ws.cell(row=row + 1, column=1, value=f"Date    {date_value}")
+        ws.cell(row=row, column=1).font = bold
+        ws.cell(row=row + 1, column=1).font = bold
+
+        if has_right:
+            ws.cell(row=row, column=right_start, value="Signature")
+            ws.cell(row=row + 1, column=right_start,
+                    value="Name & designation of chief executive/production incharge (with seal)")
+            ws.cell(row=row, column=right_start).alignment = Alignment(horizontal="center")
+            ws.cell(row=row + 1, column=right_start).alignment = Alignment(horizontal="center")
+
+        ws.merge_cells(start_row=row, start_column=1, end_row=row, end_column=left_end)
+        ws.merge_cells(start_row=row + 1, start_column=1, end_row=row + 1, end_column=left_end)
+
+        if has_right:
+            ws.merge_cells(start_row=row, start_column=right_start, end_row=row, end_column=max_col)
+            ws.merge_cells(start_row=row + 1, start_column=right_start, end_row=row + 1, end_column=max_col)
+
+        row += 3
+
+        cert2 = (
+            "II. It is certified that (To be given by an independent Chartered Engineer):"
+        )
+
+        ws.cell(row=row, column=1, value=cert2)
+        ws.cell(row=row, column=1).alignment = Alignment(wrap_text=True)
+        ws.merge_cells(start_row=row, start_column=1, end_row=row, end_column=max_col)
+        for col in range(1, max_col + 1):
+            cell = ws.cell(row=row, column=col)
+
+            cell.border = Border(
+                top=thick,
+                bottom=thick,
+                left=thick if col == 1 else Side(style=None),
+                right=thick if col == max_col else Side(style=None),
+            )
+        row += 2
+
+        ws.cell(row=row, column=1, value=f"Place   {config.get('Application_Place', 'Pune')}")
+        ws.cell(row=row + 1, column=1, value=f"Date:    {date_value}")
+        ws.cell(row=row +4 , column=13, value=f"Name :   {config.get("Engineer_Name")}")
+        ws.cell(row=row + 5, column=13, value=f"Designation:  :   {config.get("Designation")}")
+        ws.cell(row=row + 6, column=13, value=f"Address:  :   {config.get("Designation_Address")}")
+        ws.cell(row=row + 7, column=13, value=f"Branch of Engg.in which qualified :   {config.get("Branch")}")
+        ws.cell(row=row + 8, column=13, value=f"Name & Address of the institution under which Chared. Ref No & date of Membership:   {config.get("NameAdd")}")
+
+
+        ws.merge_cells(start_row=row, start_column=1, end_row=row, end_column=left_end)
+        ws.merge_cells(start_row=row + 1, start_column=1, end_row=row + 1, end_column=left_end)
+
+    if sheet_name == 'DBK-2':
+        ws.cell(row=row, column=1, value="CERTIFICATE REQUIRED FOR DBK-I STATEMENT")
+        ws.cell(row=row, column=1).font = bold
+        ws.cell(row=row, column=1).alignment = Alignment(horizontal="center")
+        ws.merge_cells(start_row=row, start_column=1, end_row=row, end_column=max_col)
+        for col in range(1, max_col + 1):
+            cell = ws.cell(row=row, column=col)
+
+            cell.border = Border(
+                top=thick,
+                bottom=thick,
+                left=thick if col == 1 else Side(style=None),
+                right=thick if col == max_col else Side(style=None),
+            )
+
+        row += 2
+
+        cert1 = ("Certified that the particulars mentioned in this statement are correct to the best of my knowledge and belief and no claims for refund of duty in respect of any of the above-mentioned bills of entries (other than whose details are furnished) has been or will be lodged with the Customs Authorities.The various imported inputs as enumerated above in column 12 above  which are imported from our related parties (our group companies. Such Bills of Entry have been provisionally assessed as our SVB renewal applications is pending."
+        )
+
+        ws.cell(row=row, column=1, value=cert1)
+        ws.cell(row=row, column=1).alignment = Alignment(wrap_text=True)
+        ws.merge_cells(start_row=row, start_column=1, end_row=row + 1, end_column=max_col)
+        for col in range(1, max_col + 1):
+            cell = ws.cell(row=row, column=col)
+
+            cell.border = Border(
+                top=thick,
+                bottom=thick,
+                left=thick if col == 1 else Side(style=None),
+                right=thick if col == max_col else Side(style=None),
+            )
+        row += 3
+
+        ws.cell(row=row, column=1, value='Signature & Stamp of independent Charterd Accountant/Chartered Engineer')
+        ws.cell(row=row, column=1).font = bold
+
+        row += 4
+
+        ws.cell(row=row, column=1,value=f'Place: {config.get('CA_place')}')
+        ws.cell(row=row+1, column=1,value=f'Date: {date_value}')
+        ws.cell(row=row, column=1).font = bold
+
+    if sheet_name == 'DBK-2A':
+        ws.cell(row=row, column=1, value="CERTIFICATE REQUIRED FOR DBK-I STATEMENT")
+        ws.cell(row=row, column=1).font = bold
+        ws.cell(row=row, column=1).alignment = Alignment(horizontal="center")
+        ws.merge_cells(start_row=row, start_column=1, end_row=row, end_column=max_col)
+        for col in range(1, max_col + 1):
+            cell = ws.cell(row=row, column=col)
+
+            cell.border = Border(
+                top=thick,
+                bottom=thick,
+                left=thick if col == 1 else Side(style=None),
+                right=thick if col == max_col else Side(style=None),
+            )
+
+        row += 2
+
+        cert1 = ("Certified that the particulars mentioned in this statement are correct to the best of my knowledge and belief and no claims for refund of duty in respect of any of the above-mentioned bills of entries (other than whose details are furnished) has been or will be lodged with the Customs Authorities.The various imported inputs as enumerated above in column 12 above  which are imported from our related parties (our group companies. Such Bills of Entry have been provisionally assessed as our SVB renewal applications is pending."
+        )
+
+        ws.cell(row=row, column=1, value=cert1)
+        ws.cell(row=row, column=1).alignment = Alignment(wrap_text=True)
+        ws.merge_cells(start_row=row, start_column=1, end_row=row + 1, end_column=max_col)
+        for col in range(1, max_col + 1):
+            cell = ws.cell(row=row, column=col)
+
+            cell.border = Border(
+                top=thick,
+                bottom=thick,
+                left=thick if col == 1 else Side(style=None),
+                right=thick if col == max_col else Side(style=None),
+            )
+        row += 3
+
+        ws.cell(row=row, column=1, value='Signature & Stamp of independent Charterd Accountant/Chartered Engineer')
+        ws.cell(row=row, column=1).font = bold
+
+        ws.cell(row=row, column=14,value=f'{config.get('company')}')
+        ws.cell(row=row,column=14).font =  bold
+
+        row += 4
+
+        ws.cell(row=row, column=1,value=f'Place: {config.get('CA_place')}')
+        ws.cell(row=row+1, column=1,value=f'Date: {date_value}')
+        ws.cell(row=row, column=1).font = bold
+        ws.cell(row=row, column=14, value='Authorised Signatory')
+        ws.cell(row=row, column=14).font = bold
+
+    else:
+        ws.cell(row=row, column=1, value=f"Place   {config.get('Application_Place', '')}")
+        ws.cell(row=row + 1, column=1, value=f"Date    {date_value}")
+
+        ws.cell(row=row, column=1).font = bold
+        ws.cell(row=row + 1, column=1).font = bold
+
+        if has_right:
+            ws.cell(row=row, column=right_start, value=config.get("company", ""))
+            ws.cell(row=row + 1, column=right_start, value="Authorised Signatory")
+            ws.cell(row=row, column=right_start).alignment = Alignment(horizontal="center")
+            ws.cell(row=row + 1, column=right_start).alignment = Alignment(horizontal="center")
+
+        ws.merge_cells(start_row=row, start_column=1, end_row=row, end_column=left_end)
+        ws.merge_cells(start_row=row + 1, start_column=1, end_row=row + 1, end_column=left_end)
+
+        if has_right:
+            ws.merge_cells(start_row=row, start_column=right_start, end_row=row, end_column=max_col)
+            ws.merge_cells(start_row=row + 1, start_column=right_start, end_row=row + 1, end_column=max_col)
+
+    wb.save(file_path)
+    wb.close()
+
+def style_table_body(file_path, sheet_name, start_row=9):
+    wb = load_workbook(file_path)
+    ws = wb[sheet_name]
+
+    last_row = ws.max_row
+    last_col = ws.max_column
+
+    header_font = Font(size=10, bold=True)
+    body_font = Font(size=10)
+
+    header_fill = PatternFill(
+        fill_type="solid",
+        start_color="D9E1F2",
+        end_color="D9E1F2"
+    )
+    body_fill = PatternFill(
+        fill_type="solid",
+        start_color="BDD7EE",
+        end_color="BDD7EE"
+    )
+
+    thin = Side(style="thin")
+    medium = Side(style="medium")
+
+    thin_border = Border(thin, thin, thin, thin)
+
+    # -------- HEADER --------
+    for col in range(1, last_col + 1):
+        cell = ws.cell(row=start_row, column=col)
+
+        if cell.coordinate in ws.merged_cells:
+            continue
+
+        cell.font = header_font
+        # cell.fill = header_fill
+        cell.border = thin_border
+        cell.alignment = Alignment(horizontal="center", vertical="center")
+
+    for row in range(start_row + 1, last_row + 1):
+        for col in range(1, last_col + 1):
+            cell = ws.cell(row=row, column=col)
+
+            if cell.coordinate in ws.merged_cells:
+                continue
+
+            cell.font = body_font
+            # cell.fill = body_fill
+            cell.border = thin_border
+            cell.alignment = Alignment(horizontal="left", vertical="center")
+
+    for col in range(1, last_col + 1):
+        set_border(ws.cell(row=start_row, column=col), top=medium)
+        set_border(ws.cell(row=last_row, column=col), bottom=medium)
+
+    # Left & Right
+    for row in range(start_row, last_row + 1):
+        set_border(ws.cell(row=row, column=1), left=medium)
+        set_border(ws.cell(row=row, column=last_col), right=medium)
+
+    # -------- CORNERS (extra safety) --------
+    set_border(ws.cell(start_row, 1), top=medium, left=medium)
+    set_border(ws.cell(start_row, last_col), top=medium, right=medium)
+    set_border(ws.cell(last_row, 1), bottom=medium, left=medium)
+    set_border(ws.cell(last_row, last_col), bottom=medium, right=medium)
+
+    wb.save(file_path)
+    wb.close()
+
+
 def create_dbk_sr_numbers(dbk1_df: pd.DataFrame, dbk2_df: pd.DataFrame, 
                          dbk2a_df: pd.DataFrame, calc_df: pd.DataFrame,
                          consumption_sheet: pd.DataFrame) -> dict:
@@ -1444,6 +1948,7 @@ def main():
 
         # ===== STEP 1-15: Process SB Data =====
         processed_sb = process_sb_data(sb_df, current_esr_df, previous_esr_df, config, month)
+        FIRST_LEO_DATE = processed_sb['LEO DATE'].min()
         
         # Save processed SB data
         month_output = Path("./data/outputs") / month
@@ -1502,10 +2007,10 @@ def main():
             output_datasets["Consumption Pivot DBK"] = consumption_df_dbk
         
         # ===== STEP 48-51: Create DBK-2 and DBK-2A =====
-        dbk2, dbk2a = create_dbk_statements(
-            boe_df=boe_df,
+        dbk2, dbk2a = create_dbk_statements_90days(
+            boe_cs_df=boe_df,
             consumption_df=consumption_df,
-            month=month,
+            DATE=FIRST_LEO_DATE,
             config=config
         )
         output_datasets["DBK-2"] = dbk2
